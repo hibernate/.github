@@ -32,6 +32,13 @@ For documentation contributions, mainly to respect the project code style, espec
 to the use of tabs - use the code style templates where available.  Ideally, these contributions would also have a corresponding JIRA/Github issue, although this is less necessary for documentation contributions.
 
 
+### AI-assisted contributions
+
+You may use AI tools, including coding agents, to contribute to Hibernate.
+Whatever tools you use, you are responsible for what you submit. Review your contribution,
+check that it works as intended, and be prepared to explain your choices and address feedback.
+The same [license and DCO requirements](#legal) apply to all contributions.
+
 ## Getting Started
 
 If you are just getting started with Git, GitHub, and/or contributing to Hibernate via
