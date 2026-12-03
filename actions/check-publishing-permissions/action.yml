@@ -1,0 +1,52 @@
+name: Check project publishing permissions
+description: Validate manual and retry actors against the target project repository
+inputs:
+  repository:
+    required: true
+    description: Project repository name in the Hibernate organization
+  credential:
+    required: true
+    description: Service account for the Hibernate Publisher key
+  client-id:
+    required: true
+    description: Hibernate Publisher client ID
+outputs:
+  read-token:
+    description: Project-scoped token for reading the verified source artifacts in this job
+    value: ${{ steps.token.outputs.token }}
+  scheduled:
+    description: Whether Hibernate Publisher dispatched the project run
+    value: ${{ steps.authorization.outputs.scheduled }}
+runs:
+  using: composite
+  steps:
+    - uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+      id: key
+      env:
+        OP_SERVICE_ACCOUNT_TOKEN: ${{ inputs.credential }}
+        APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
+    # The workflow token belongs to .github. Request a read token for the selected
+    # project so GitHub can report the requester’s role in that repository.
+    - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      id: token
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ steps.key.outputs.APP_PRIVATE_KEY }}
+        owner: hibernate
+        repositories: ${{ inputs.repository }}
+        permission-contents: read
+        permission-actions: read
+    - if: failure() && steps.token.outcome == 'failure'
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.repository }}
+      run: |
+        echo "::error::Add hibernate/$PROJECT to the Hibernate Publisher installation at https://github.com/organizations/hibernate/settings/apps/hibernate-publisher/installations and approve the requested permissions."
+    - id: authorization
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        PROJECT: ${{ inputs.repository }}
+        TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        RUN_METADATA_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"
