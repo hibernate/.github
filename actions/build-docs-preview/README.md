@@ -12,8 +12,11 @@ Three reusable pieces, all managed from this repository:
 2. **`ci-reporting.yml` reusable workflow** — triggered by `workflow_run` after CI
    completes. Downloads the artifact and deploys to Surge. Posts a PR comment with
    the preview link.
-3. **`pr-cleanup.yml` reusable workflow** — triggered on PR close. Tears down the
-   Surge site and updates the comment.
+3. **`pr-cleanup.yml` workflow** — runs every four hours in `hibernate/.github`.
+   It lists active Surge domains, checks the corresponding PRs in configured
+   repositories, and removes previews for closed PRs even if previews have since been disabled.
+   When comment credentials are configured, it replaces the bot's preview links
+   with a removal notice after successful teardown.
 
 Feature flags and per-repo settings live in `project-config.yml`
 in this repository. Adding or removing features requires no changes in project repos.
@@ -21,7 +24,18 @@ in this repository. Adding or removing features requires no changes in project r
 ## Prerequisites
 
 - A `SURGE_PREVIEW_TOKEN` org-level secret with a valid [Surge](https://surge.sh) token.
-  The reusable workflows pass this to the deploy/teardown actions via environment variable.
+  Give `hibernate/.github` access to the secret so the scheduled workflow can list
+  and remove previews. Project repositories need access to publish previews.
+- To authenticate PR lookups and enable comment updates, install a Hibernate-owned GitHub App on
+  the Hibernate repositories listed in `actions/resolve-ci-config/config.yml`.
+  Grant the app the **Pull requests**
+  repository permission at **Read and write**. In the Actions settings for
+  `hibernate/.github`, save the app ID as the variable `PR_CLEANUP_APP_ID`
+  and its PEM private key as the secret `PR_CLEANUP_APP_PRIVATE_KEY`.
+  At the start of each sweep, the workflow mints a short-lived token for the
+  configured repositories and uses it for both PR lookups and comment
+  updates. If either setting is absent, cleanup uses anonymous public PR
+  lookups and skips comment updates.
 
 ## Integrating a new repository
 
@@ -90,36 +104,17 @@ jobs:
 > enabled. Repos that only use Sonar can use just `actions: read` and
 > `checks: write`.
 
-### Step 4: Create the cleanup workflow
-
-Create `.github/workflows/pr-cleanup.yml`:
-
-```yaml
-# SPDX-License-Identifier: Apache-2.0
-# Copyright Red Hat Inc. and Hibernate Authors
-
-name: PR cleanup
-
-on:
-  pull_request_target:
-    types: [closed]
-
-permissions: { }
-
-jobs:
-  cleanup:
-    uses: hibernate/.github/.github/workflows/pr-cleanup.yml@main
-    secrets: inherit
-```
+The cleanup schedule uses the shared config to identify participating repositories.
 
 ## Security model
 
 - The `build-docs-preview` action runs in the `pull_request` context (CI), which
   has read-only access. For org members it detects doc changes automatically; for
   external contributors an org member must add a `docs-preview` label.
-- The `ci-reporting` and `pr-cleanup` workflows run from trusted code on the
-  default branch via `workflow_run` and `pull_request_target`. PR authors cannot
-  tamper with them. Both workflows are restricted to the `hibernate` org.
+- The `ci-reporting` workflow runs from the default branch via `workflow_run`.
+  The cleanup schedule runs from the default branch of `hibernate/.github`.
+  It reads public PR state through the GitHub REST API
+  and uses the Surge token to remove previews.
 - External contributor workflows require manual approval before running, which
   provides the trust gate — no preview is deployed without an org member's action.
 - Secrets are passed via `secrets: inherit` and only accessed by the specific jobs
