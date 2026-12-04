@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Red Hat Inc. and Hibernate Authors
 #
-# Configuration for the ci-reporting and pr-cleanup reusable workflows.
+# Configuration for the ci-reporting workflows.
 #
 # Structure per repository:
 #   default:      base feature flags (features not listed default to false)
