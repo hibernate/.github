@@ -20,6 +20,7 @@ env:
   DEVELOCITY_MAVEN_SHA256: '4ec3f26fb1a692473aea0235c300bd20f0f9fe741947c82c1234cefd76ac3a3c'
   SONAR_SCANNER_VERSION: '8.2.0.6438'
   SONAR_SCANNER_SHA256: '2f1f412ad4c36d23266371367e13214fea03add397fb789bbb3282fdc9fb1372'
+  SURGE_VERSION: '0.57.1'
 
 permissions: { }
 
@@ -620,7 +621,7 @@ jobs:
           SURGE_TOKEN: ${{ secrets.SURGE_PREVIEW_TOKEN }}
           DEPLOY_DOMAIN: "${{ github.event.repository.name }}-pr-${{ needs.setup.outputs.pr-number }}-preview.surge.sh"
         run: |
-          if ! npx --ignore-scripts surge@0.57.1 ./docs-preview/ "https://${DEPLOY_DOMAIN}"; then
+          if ! npx --ignore-scripts "surge@${SURGE_VERSION}" ./docs-preview/ "https://${DEPLOY_DOMAIN}"; then
             echo "::error title=Failure cause::Documentation preview deployment to Surge failed."
             exit 1
           fi
@@ -676,7 +677,7 @@ jobs:
 
             ${{ steps.links.outputs.doc-links }}
 
-            _This preview will be removed when the PR is closed._
+            _This preview may stop working shortly after the PR is closed._
 
       - name: Post or update PR comment (artifact not found)
         if: steps.download.outcome == 'failure'
