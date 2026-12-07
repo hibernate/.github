@@ -125,24 +125,20 @@ jobs:
         if: ${{ !cancelled() && steps.app-token.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          MARKER: '<!-- docs-preview -->'
+          COMMENT_AUTHOR: 'github-actions[bot]'
+          UPDATE_ONLY: 'true'
+          CONTENT: |-
+            ### Documentation Preview
+
+            _This preview has been removed following the closure of this PR._
         run: |
           [[ -s "$RUNNER_TEMP/removed-previews" ]] || exit 0
-          body=$'<!-- docs-preview -->\n### Documentation Preview\n\n_This preview has been removed following the closure of this PR._'
           failed=0
           while read -r repo number; do
-            if ! ids=$(gh api --paginate "repos/$repo/issues/$number/comments" --jq '
-              .[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- docs-preview -->")))
-              | .id'); then
-              echo "::error::Failed to list comments for $repo#$number"
+            if ! bash actions/upsert-pr-comment/upsert.sh "$repo" "$number"; then
+              echo "::error::Failed to update preview comment for $repo#$number"
               failed=1
-              continue
             fi
-            while read -r id; do
-              [[ -n "$id" ]] || continue
-              if ! gh api --silent --method PATCH "repos/$repo/issues/comments/$id" -f body="$body"; then
-                echo "::error::Failed to update preview comment for $repo#$number"
-                failed=1
-              fi
-            done <<< "$ids"
           done < "$RUNNER_TEMP/removed-previews"
           exit "$failed"
