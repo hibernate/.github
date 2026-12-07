@@ -17,7 +17,7 @@ One check, two native comparison mechanisms depending on the build system:
   `mvn clean verify artifact:compare` goal.
 
 Everything is driven from the `reproducible-build-check.yml` reusable workflow in
-this repository. Per-repo settings live in `actions/resolve-ci-config/config.yml`;
+this repository. Per-repo settings live in `project-config.yml`;
 the *build system*, *Java version*, and *build arguments* are reused from the same
 configuration as the other CI workflows.
 
@@ -39,7 +39,7 @@ artifacts reproducible.
 ### Step 1: Enable it in the configuration
 
 In this repository, set `reproducibility-check: true` for your repo in
-`actions/resolve-ci-config/config.yml` (the `build-system` and `java-version`
+`project-config.yml` (the `build-system` and `java-version`
 settings are already shared with the other CI features):
 
 ```yaml
@@ -119,7 +119,7 @@ jobs:
 The `branch` input is optional — when omitted (e.g. on a `push` trigger), the
 workflow defaults to the triggering ref.
 
-If `reproducibility-check` is not enabled for the repository in `config.yml`, the
+If `reproducibility-check` is not enabled for the repository in `project-config.yml`, the
 workflow resolves to a no-op (the check job is skipped), so it is safe to add the
 caller before flipping the flag.
 

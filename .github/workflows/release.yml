@@ -1,0 +1,449 @@
+# Publish the selected project commit from an accepted request in hibernate/.github.
+# Consume the prepared artifacts from the authorized project run.
+
+name: Release
+run-name: Release ${{ inputs.project }} / ${{ inputs.branch }}
+on:
+  workflow_call:
+    inputs:
+      project:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      sha:
+        description: Commit selected by the project launcher.
+        type: string
+      # Intake identifies the scheduler from the project run actor.
+      scheduled:
+        type: boolean
+      version:
+        type: string
+      dry-run:
+        type: boolean
+      highlights:
+        type: string
+      prepared:
+        type: string
+        required: true
+    secrets:
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  actions: read  # Verify the human actor on reruns.
+
+# Queue releases for the same project branch so a new request cannot cancel an in-flight
+# publication. Independent series can release in parallel.
+concurrency:
+  group: release-${{ inputs.project }}-${{ inputs.branch }}
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  policy:
+    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.event_name == 'deployment_status'
+    runs-on: ubuntu-slim
+    outputs:
+      config: ${{ toJSON(fromJSON(steps.config.outputs.projects)[0]) }}
+    steps:
+      # Plugin validation policy comes from shared configuration on the trusted runner.
+      - id: config
+        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: hibernate/${{ inputs.project }}
+          branch: ${{ inputs.branch }}
+
+  # Validation runs the project's Gradle build with Plugin Portal credentials.
+  # A separate job keeps the runner that later signs and publishes the release
+  # isolated from project code. Validation must succeed before the first push.
+  validate-plugin:
+    needs: policy
+    if: fromJSON(needs.policy.outputs.config).gradle-plugin-portal == true && fromJSON(needs.policy.outputs.config).build-system == 'gradle'
+    uses: ./.github/workflows/release-plugin.yml
+    with:
+      project: ${{ inputs.project }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.sha }}
+      release: ${{ fromJSON(inputs.prepared).release }}
+      commits-artifact-id: ${{ fromJSON(inputs.prepared).commits-artifact-id }}
+      validate-only: true
+    secrets:
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+
+  publish:
+    needs: [policy, validate-plugin]
+    if: >-
+      !cancelled() && !failure() && needs.policy.result == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      central-deployment-id: ${{ steps.publication.outputs.central-deployment-id }}
+      group-id: ${{ steps.handoff.outputs.group-id }}
+      gradle-plugin-portal: ${{ fromJSON(steps.config.outputs.projects)[0].gradle-plugin-portal }}
+      java-version: ${{ fromJSON(steps.config.outputs.projects)[0].java-version }}
+      release-scripts-project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
+      jira-release: ${{ fromJSON(steps.config.outputs.projects)[0].jira-release }}
+      website-release: ${{ fromJSON(steps.config.outputs.projects)[0].website-release }}
+    env:
+      RELEASE: ${{ fromJSON(inputs.prepared).release }}
+      DEVELOPMENT: ${{ fromJSON(inputs.prepared).development }}
+      RELEASE_BASE_SHA: ${{ inputs.sha }}
+      BRANCH: ${{ inputs.branch }}
+      WORKSPACE: ${{ github.workspace }}/publisher
+      SCRIPTS: ${{ github.workspace }}/publisher/.release/scripts
+      JRELEASER_DRY_RUN: ${{ inputs.dry-run || false }}
+      DRY_RUN_FLAG: ${{ inputs.dry-run && '-d' || '' }}
+    steps:
+      # A failed job can be retried by someone other than the requester. Check current project
+      # permissions on the credentialed runner even if the original authorization job succeeded.
+      - name: Check publishing permissions
+        id: authorization
+        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: ${{ inputs.project }}
+          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+      # prepare runs project build code. Resolve policy again on this clean runner
+      # so credentialed follow-ups take their settings directly from hibernate/.github main.
+      - name: Resolve publishing configuration
+        id: config
+        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: hibernate/${{ inputs.project }}
+          branch: ${{ inputs.branch }}
+      # Track main so a failed job can pick up release-script fixes on retry.
+      # New script revisions must be able to consume the existing handoff artifact.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibernate/hibernate-release-scripts
+          ref: main
+          path: publisher/.release/scripts
+          persist-credentials: false
+      - name: Download prepared commits
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ steps.authorization.outputs.read-token }}
+          repository: hibernate/${{ inputs.project }}
+          run-id: ${{ github.event.deployment.payload.run_id }}
+          artifact-ids: ${{ fromJSON(inputs.prepared).commits-artifact-id }}
+          path: incoming
+          merge-multiple: true
+      - name: Download staged publications and release notes
+        if: fromJSON(inputs.prepared).publication-artifact-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ steps.authorization.outputs.read-token }}
+          repository: hibernate/${{ inputs.project }}
+          run-id: ${{ github.event.deployment.payload.run_id }}
+          artifact-ids: ${{ fromJSON(inputs.prepared).publication-artifact-id }}
+          path: incoming/publication
+          merge-multiple: true
+      - name: Verify the handoff in a clean publishing workspace
+        id: handoff
+        working-directory: publisher
+        env:
+          project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
+          REPOSITORY: ${{ inputs.project }}
+          REQUESTED_RELEASE: ${{ inputs.version }}
+        run: |
+          if ! [[ "$DEVELOPMENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]]; then
+            echo "::error::Invalid prepared development version [$DEVELOPMENT]"; exit 1
+          fi
+          if [[ -n "$REQUESTED_RELEASE" && "$REQUESTED_RELEASE" != "$RELEASE" ]]; then
+            echo "::error::Prepared release version differs from the requested release version"; exit 1
+          fi
+          if ! [[ "$RELEASE_BASE_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Invalid prepared base commit"; exit 1
+          fi
+          git init -q
+          git remote add origin "https://github.com/hibernate/$REPOSITORY.git"
+          git fetch --tags origin "$RELEASE_BASE_SHA:refs/prepared/base"
+          "$SCRIPTS/restore-prepared-release.sh" "$project" "$BRANCH" "$RELEASE" "$RELEASE_BASE_SHA" "$GITHUB_WORKSPACE/incoming" "$DEVELOPMENT"
+          # JReleaser's groupId must come from trusted settings, never a Maven invocation on this runner.
+          case "$project" in
+            search) group=org.hibernate.search ;;
+            validator) group=org.hibernate.validator ;;
+            tools) group=org.hibernate.tool ;;
+            *) group=$("$SCRIPTS/determine-current-project-groupid.sh" "$project") ;;
+          esac
+          echo "RELEASE_GROUP_ID=$group" >> "$GITHUB_ENV"
+          echo "group-id=$group" >> "$GITHUB_OUTPUT"
+      - name: Load publishing credentials from 1Password
+        id: credentials
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
+          MAVEN_CENTRAL_USERNAME: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central == true && 'op://Publishing/MAVEN_CENTRAL_TOKEN/username' || '' }}
+          MAVEN_CENTRAL_TOKEN: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central == true && 'op://Publishing/MAVEN_CENTRAL_TOKEN/credential' || '' }}
+          RELEASE_GPG_PRIVATE_KEY: op://Publishing/RELEASE_GPG_PRIVATE_KEY/add more/text
+          RELEASE_GPG_PASSPHRASE: op://Publishing/RELEASE_GPG_PRIVATE_KEY/password
+          # Models and Accessor skip the docs upload. ORM and NoSQL also use a separate SourceForge identity.
+          RELEASE_DOCS_SSH_KEY: ${{ fromJSON(steps.config.outputs.projects)[0].docs-upload == true && 'op://Publishing/DOCS_SSH_KEY/private key?ssh-format=openssh' || '' }}
+          RELEASE_SOURCEFORGE_SSH_KEY: ${{ fromJSON(steps.config.outputs.projects)[0].sourceforge == true && 'op://Publishing/SOURCEFORGE_SSH_KEY/private key?ssh-format=openssh' || '' }}
+
+      # The App can be granted a branch-rule bypass for release pushes. Limit each token
+      # to the repository being released, even when the installation covers multiple projects.
+      - name: Create project publisher token
+        id: project-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+          private-key: ${{ steps.credentials.outputs.APP_PRIVATE_KEY }}
+          owner: hibernate
+          repositories: ${{ inputs.project }}
+          permission-contents: write
+          permission-issues: write  # JReleaser closes matching milestones.
+
+      - name: Explain project publisher access failure
+        if: failure() && steps.project-token.outcome == 'failure'
+        env:
+          PROJECT: ${{ inputs.project }}
+        run: |
+          echo "::error::Could not create the publisher token for hibernate/$PROJECT. In https://github.com/organizations/hibernate/settings/apps/hibernate-publisher/installations select the hibernate installation, add hibernate/$PROJECT to its repository access, and approve Contents and Issues read/write permissions."
+          echo "If access is already configured, check HIBERNATE_PUBLISHER_APP_CLIENT_ID and HIBERNATE_PUBLISHER_APP_PRIVATE_KEY against https://github.com/organizations/hibernate/settings/apps/hibernate-publisher and review the token step's error before retrying."
+
+      - name: Configure publishing SSH
+        if: (steps.credentials.outputs.RELEASE_DOCS_SSH_KEY != '' || steps.credentials.outputs.RELEASE_SOURCEFORGE_SSH_KEY != '')
+        env:
+          DOCS_KEY: ${{ steps.credentials.outputs.RELEASE_DOCS_SSH_KEY }}
+          SOURCEFORGE_KEY: ${{ steps.credentials.outputs.RELEASE_SOURCEFORGE_SSH_KEY }}
+          SSH_CONFIG: ${{ vars.RELEASE_SSH_CONFIG }}
+          KNOWN_HOSTS: ${{ vars.RELEASE_SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          : "${SSH_CONFIG:?Missing RELEASE_SSH_CONFIG Actions variable}"
+          : "${KNOWN_HOSTS:?Missing RELEASE_SSH_KNOWN_HOSTS Actions variable}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_CONFIG" > ~/.ssh/config
+          eval "$(ssh-agent -s)"
+          echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
+          echo "SSH_AGENT_PID=$SSH_AGENT_PID" >> "$GITHUB_ENV"
+          if [[ -n "$DOCS_KEY" ]]; then ssh-add - <<< "$DOCS_KEY"; fi
+          if [[ -n "$SOURCEFORGE_KEY" ]]; then ssh-add - <<< "$SOURCEFORGE_KEY"; fi
+
+      - name: Publish release and stage Maven Central artifacts
+        id: publication
+        env:
+          MAVEN_CENTRAL: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central }}
+          project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
+          HIGHLIGHTS: ${{ inputs.highlights }}
+          JRELEASER_MAVENCENTRAL_USERNAME: ${{ steps.credentials.outputs.MAVEN_CENTRAL_USERNAME }}
+          JRELEASER_MAVENCENTRAL_TOKEN: ${{ steps.credentials.outputs.MAVEN_CENTRAL_TOKEN }}
+          JRELEASER_GITHUB_TOKEN: ${{ steps.project-token.outputs.token }}
+          # The guarded branch and tag push uses the project-scoped installation token.
+          GH_TOKEN: ${{ steps.project-token.outputs.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+          PRIVATE_KEY: ${{ steps.credentials.outputs.RELEASE_GPG_PRIVATE_KEY }}
+          JRELEASER_GPG_PASSPHRASE: ${{ steps.credentials.outputs.RELEASE_GPG_PASSPHRASE }}
+        working-directory: publisher
+        run: |
+          umask 077
+          export RELEASE_GPG_PRIVATE_KEY_PATH="$RUNNER_TEMP/release.key"
+          trap 'rm -f "$RELEASE_GPG_PRIVATE_KEY_PATH"' EXIT
+          printf '%s\n' "$PRIVATE_KEY" > "$RELEASE_GPG_PRIVATE_KEY_PATH"
+          # Search, Validator and Reactive use github_release_notes.md. ORM and NoSQL use release_notes.md.
+          notes=''
+          if [[ -f "$GITHUB_WORKSPACE/incoming/publication/notes.md" ]]; then notes="$GITHUB_WORKSPACE/incoming/publication/notes.md"; fi
+          if [[ -n "$HIGHLIGHTS" ]]; then
+            printf '%s\n\n' "$HIGHLIGHTS" > "$RUNNER_TEMP/notes.md"
+            if [[ -n "$notes" ]]; then cat "$notes" >> "$RUNNER_TEMP/notes.md"; fi
+            notes="$RUNNER_TEMP/notes.md"
+          fi
+          # Only simple version placeholders are valid in project notes. JReleaser
+          # partials would otherwise let staged notes read files on the signing runner.
+          if [[ -n "$notes" ]] && sed -E 's/\{\{[ ]*(releaseVersionFamily|releaseVersion|tagName)[ ]*\}\}//g' "$notes" | grep -F '{{' >/dev/null; then
+            echo "::error::Unsupported template in release notes"; exit 1
+          fi
+          publish_options=()
+          if [[ -n "$notes" ]]; then publish_options+=("--notes=$(realpath "$notes")"); fi
+          central_id_file="$RUNNER_TEMP/central-deployment-id"
+          "$SCRIPTS/publish.sh" -j "--deployment-id-file=$central_id_file" ${DRY_RUN_FLAG:+"$DRY_RUN_FLAG"} "${publish_options[@]}" "$project" "$RELEASE" "$DEVELOPMENT" "$BRANCH"
+          if [[ "$MAVEN_CENTRAL" == true && -z "$DRY_RUN_FLAG" ]]; then
+            read -r central_id < "$central_id_file"
+            echo "central-deployment-id=${central_id:?Missing Maven Central deployment ID}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Stop release SSH agent
+        if: always() && env.SSH_AGENT_PID != ''
+        run: |
+          ssh-agent -k >/dev/null
+
+  publish-plugin:
+    needs: [publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && !inputs.dry-run && needs.publish.outputs.gradle-plugin-portal == 'true' }}
+    uses: ./.github/workflows/release-plugin.yml
+    with:
+      project: ${{ inputs.project }}
+      java-version: ${{ needs.publish.outputs.java-version }}
+      release-scripts-project: ${{ needs.publish.outputs.release-scripts-project }}
+      base: ${{ inputs.sha }}
+      release: ${{ fromJSON(inputs.prepared).release }}
+      commits-artifact-id: ${{ fromJSON(inputs.prepared).commits-artifact-id }}
+      validate-only: false
+    secrets:
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+
+  # Optional release jobs can be skipped. Block upstream failures and require
+  # publication to have run before promoting artifacts or updating metadata.
+  # Keep the deployment staged until the Gradle Plugin Portal upload succeeds.
+  promote-central:
+    name: Promote Maven Central deployment
+    needs: [publish, publish-plugin]
+    if: >-
+      !cancelled() && !failure() && needs.publish.result == 'success' &&
+      needs.publish.outputs.central-deployment-id != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check publishing permissions
+        id: authorization
+        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: ${{ inputs.project }}
+          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibernate/hibernate-release-scripts
+          ref: main
+          persist-credentials: false
+      - name: Load Maven Central credentials
+        id: credentials
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          MAVEN_CENTRAL_USERNAME: op://Publishing/MAVEN_CENTRAL_TOKEN/username
+          MAVEN_CENTRAL_TOKEN: op://Publishing/MAVEN_CENTRAL_TOKEN/credential
+      - name: Promote the staged artifacts
+        env:
+          CENTRAL_DEPLOYMENT_ID: ${{ needs.publish.outputs.central-deployment-id }}
+          PROJECT: ${{ needs.publish.outputs.release-scripts-project }}
+          RELEASE: ${{ fromJSON(inputs.prepared).release }}
+          RELEASE_GROUP_ID: ${{ needs.publish.outputs.group-id }}
+          JRELEASER_MAVENCENTRAL_USERNAME: ${{ steps.credentials.outputs.MAVEN_CENTRAL_USERNAME }}
+          JRELEASER_MAVENCENTRAL_TOKEN: ${{ steps.credentials.outputs.MAVEN_CENTRAL_TOKEN }}
+        run: ./promote-central.sh "$CENTRAL_DEPLOYMENT_ID" "$PROJECT" "$RELEASE"
+
+  jira:
+    needs: [publish, publish-plugin, promote-central]
+    if: >-
+      !cancelled() && !failure() && needs.publish.result == 'success' &&
+      (needs.publish.outputs.jira-release == 'always' || (needs.publish.outputs.jira-release == 'scheduled' && (inputs.scheduled || inputs.dry-run)))
+    runs-on: ubuntu-latest
+    env:
+      RELEASE: ${{ fromJSON(inputs.prepared).release }}
+      DEVELOPMENT: ${{ fromJSON(inputs.prepared).development }}
+      WORKSPACE: ${{ github.workspace }}
+      SCRIPTS: ${{ github.workspace }}/scripts
+      DRY_RUN_FLAG: ${{ inputs.dry-run && '-d' || '' }}
+    steps:
+      - name: Check publishing permissions
+        id: authorization
+        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: ${{ inputs.project }}
+          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibernate/hibernate-release-scripts
+          ref: main
+          path: scripts
+          persist-credentials: false
+      - name: Load Jira credential
+        id: credentials
+        if: ${{ !inputs.dry-run }}
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          JIRA_WEBHOOK_SECRET: op://Publishing/JIRA_RELEASE_WEBHOOK_SECRET/credential
+      # Dry runs exercise the configured Jira integration even for projects that update Jira only on a schedule.
+      - name: Release on Jira
+        env:
+          project: ${{ needs.publish.outputs.release-scripts-project }}
+          JIRA_WEBHOOK_SECRET: ${{ steps.credentials.outputs.JIRA_WEBHOOK_SECRET }}
+        run: |
+          "$SCRIPTS/jira-release.sh" ${DRY_RUN_FLAG:+"$DRY_RUN_FLAG"} "$project" "$RELEASE" "$DEVELOPMENT"
+
+  website:
+    needs: [publish, publish-plugin, promote-central, jira]
+    if: >-
+      !cancelled() && !failure() && needs.publish.result == 'success' &&
+      needs.publish.outputs.website-release == 'true'
+    runs-on: ubuntu-latest
+    env:
+      RELEASE: ${{ fromJSON(inputs.prepared).release }}
+      WORKSPACE: ${{ github.workspace }}
+      SCRIPTS: ${{ github.workspace }}/scripts
+      DRY_RUN_FLAG: ${{ inputs.dry-run && '-d' || '' }}
+    steps:
+      - name: Check publishing permissions
+        id: authorization
+        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: ${{ inputs.project }}
+          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibernate/hibernate-release-scripts
+          ref: main
+          path: scripts
+          persist-credentials: false
+      - name: Download website series metadata
+        if: fromJSON(inputs.prepared).series-artifact-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ steps.authorization.outputs.read-token }}
+          repository: hibernate/${{ inputs.project }}
+          run-id: ${{ github.event.deployment.payload.run_id }}
+          artifact-ids: ${{ fromJSON(inputs.prepared).series-artifact-id }}
+          path: incoming
+          merge-multiple: true
+      # A dry run commits metadata locally in a public clone and needs no website write token.
+      - name: Load website credential
+        if: ${{ !inputs.dry-run }}
+        id: credentials
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          HIBERNATE_PUBLISHER_APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
+      - name: Create website publisher token
+        if: ${{ !inputs.dry-run }}
+        id: website-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+          private-key: ${{ steps.credentials.outputs.HIBERNATE_PUBLISHER_APP_PRIVATE_KEY }}
+          owner: hibernate
+          repositories: hibernate.org
+          permission-contents: write
+
+      # Different project releases can update the same production branch concurrently.
+      # website-release.sh rebases and retries its push when another update lands first.
+      - name: Update website
+        env:
+          project: ${{ needs.publish.outputs.release-scripts-project }}
+          GH_TOKEN: ${{ steps.website-token.outputs.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+        run: |
+          cd "$WORKSPACE"
+          # Reactive’s releasePrepare generates series.yml for the website update.
+          series=()
+          if [[ -f incoming/series.yml ]]; then
+            series=(-s "$WORKSPACE/incoming/series.yml")
+          fi
+          mkdir -p .release
+          git clone --branch production --single-branch https://github.com/hibernate/hibernate.org.git .release/hibernate.org
+          cd .release/hibernate.org
+          "$SCRIPTS/website-release.sh" ${DRY_RUN_FLAG:+"$DRY_RUN_FLAG"} "${series[@]}" "$project" "$RELEASE"

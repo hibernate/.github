@@ -1,0 +1,131 @@
+# Select release or snapshot branches for each cron and dispatch their project launchers.
+# Project runs submit the same deployment request as a maintainer's manual run.
+name: Schedule releases and snapshots
+on:
+  schedule:
+    - cron: '0 0 * * 0'
+    # Tools follows the ORM dependency bump on Tuesdays.
+    - cron: '0 0 * * 2'
+    - cron: '13 2 * * *'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  discover:
+    # A scheduler rerun could submit a duplicate release request. Retry the
+    # publishing run in hibernate/.github after a request has been accepted.
+    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-slim
+    outputs:
+      operation: ${{ steps.schedule.outputs.operation }}
+      targets: ${{ steps.releases.outputs.targets || steps.snapshots.outputs.targets }}
+    steps:
+      - name: Select the publishing operation
+        id: schedule
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          case "$SCHEDULE" in
+            '0 0 * * 0'|'0 0 * * 2') operation=Release ;;
+            '13 2 * * *') operation=Snapshot ;;
+            *) echo "::error::Unknown schedule $SCHEDULE"; exit 1 ;;
+          esac
+          echo "operation=$operation" >> "$GITHUB_OUTPUT"
+      - name: Resolve publishing configuration for all projects
+        id: config
+        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          branch: main
+          repository: all
+      - name: Select scheduled release targets
+        if: steps.schedule.outputs.operation == 'Release'
+        id: releases
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          CONFIG: ${{ steps.config.outputs.projects }}
+        run: |
+          targets=$(jq -ec --arg schedule "$SCHEDULE" '
+            [ .[]
+             | (.repository | ltrimstr("hibernate/")) as $project
+             | select(($project == "hibernate-tools") == ($schedule == "0 0 * * 2"))
+             | .["scheduled-release-branches"][] | {project:$project, branch:.}]
+          ' <<< "$CONFIG")
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+      # Coalesce pushes into one nightly snapshot per recently updated series.
+      - name: Select nightly snapshot targets
+        if: steps.schedule.outputs.operation == 'Snapshot'
+        id: snapshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ steps.config.outputs.projects }}
+        run: |
+          projects=$(jq -c '.[] | select(.["snapshot-default"] or any(.["snapshot-branch-overrides"][]; .))' <<< "$CONFIG")
+          while IFS= read -r settings; do
+            [[ -n "$settings" ]] || continue
+            project=$(jq -r '.repository | ltrimstr("hibernate/")' <<< "$settings")
+            gh api graphql --paginate -f owner=hibernate -f repo="$project" -f query='
+              query($owner:String!, $repo:String!, $endCursor:String) {
+                repository(owner:$owner,name:$repo) { refs(refPrefix:"refs/heads/",first:100,after:$endCursor) {
+                  nodes { name target { ... on Commit { committedDate } } }
+                  pageInfo { hasNextPage endCursor }
+                } }
+              }' | jq -c --arg project "$project" --argjson settings "$settings" '
+                .data.repository.refs.nodes[] |
+                # Explicit branch settings also allow non-series branches.
+                select(.name as $branch | $settings["snapshot-branch-overrides"] as $overrides |
+                  if $overrides | has($branch) then $overrides[$branch]
+                  else $settings["snapshot-default"] and ($branch | test("^(main|[0-9]+[.][0-9]+)$"))
+                  end) |
+                select((.target.committedDate | fromdateiso8601) > now - 86400) |
+                {project:$project, branch:.name}'
+          done <<< "$projects" > "$RUNNER_TEMP/targets.jsonl"
+          echo "targets=$(jq -sc . "$RUNNER_TEMP/targets.jsonl")" >> "$GITHUB_OUTPUT"
+
+  dispatch:
+    name: Dispatch publishing for ${{ matrix.target.project }} @ ${{ matrix.target.branch }}
+    needs: discover
+    if: needs.discover.outputs.targets != '[]'
+    runs-on: ubuntu-slim
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.discover.outputs.targets) }}
+    steps:
+      - name: Load publisher App key
+        id: key
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
+      - name: Create project dispatch token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+          private-key: ${{ steps.key.outputs.APP_PRIVATE_KEY }}
+          owner: hibernate
+          repositories: ${{ matrix.target.project }}
+          # The dispatch endpoint requires Actions write on the target project.
+          permission-actions: write
+      - name: Dispatch project publishing
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PROJECT: ${{ matrix.target.project }}
+          BRANCH: ${{ matrix.target.branch }}
+          OPERATION: ${{ needs.discover.outputs.operation }}
+        run: |
+          # The ref selects both the launcher and the commit to publish.
+          # Let dispatch errors surface so missing launchers fail the scheduler.
+          url=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/hibernate/$PROJECT/actions/workflows/publish.yml/dispatches" \
+            -f "ref=$BRANCH" -f "inputs[operation]=$OPERATION" -F return_run_details=true \
+            --jq '.html_url // empty')
+          if [[ -n "$url" ]]; then
+            printf '[Project publishing request](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          fi

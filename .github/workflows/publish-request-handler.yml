@@ -1,0 +1,208 @@
+# Receive deployment requests from project workflows, verify their source and authorization,
+# then run release, snapshot, or website publishing in hibernate/.github and report the result.
+name: Handle project publishing requests
+# These payload fields label the run. Intake reads the operation from the verified artifact.
+run-name: ${{ github.event.deployment.payload.operation || 'Publishing' }} · ${{ github.event.deployment.payload.repository }} · request ${{ github.event.deployment.id }}
+on: deployment_status
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+# Keep duplicate queued statuses for one deployment from claiming it in parallel.
+concurrency:
+  group: publishing-request-${{ github.event.deployment.id }}
+
+jobs:
+  verify-request:
+    # The launcher posts queued after its artifact is available. Failed publishing
+    # jobs reuse this job's accepted inputs on retry.
+    if: >-
+      github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 && github.event.deployment.ref == 'main' &&
+      github.event.deployment.task == 'publishing-request' &&
+      github.event.deployment.environment == github.event.deployment.payload.repository &&
+      github.event.deployment_status.state == 'queued'
+    runs-on: ubuntu-slim
+    permissions:
+      actions: read
+      deployments: write
+    outputs:
+      request: ${{ steps.proof.outputs.request }}
+      project: ${{ steps.source.outputs.project }}
+      scheduled: ${{ steps.authorization.outputs.scheduled }}
+    steps:
+      - name: Identify the source run
+        id: source
+        run: |
+          jq -er '
+            .deployment.payload | select(
+              (.repository | test("^hibernate/([a-z0-9]+(-[a-z0-9]+)*|hibernate[.]org|in[.]relation[.]to)$")) and
+              (.repository != "hibernate/.github") and (.run_id | test("^[0-9]+$"))
+            ) | "project=\(.repository | split("/")[1])\nrun=\(.run_id)"
+          ' "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
+      - name: Authorize the original requester
+        id: authorization
+        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: ${{ steps.source.outputs.project }}
+          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+      - name: Read the project publishing request
+        id: proof
+        env:
+          GH_TOKEN: ${{ steps.authorization.outputs.read-token }}
+          PROJECT: ${{ steps.source.outputs.project }}
+          SOURCE_RUN: ${{ steps.source.outputs.run }}
+          DEPLOYMENT_ID: ${{ github.event.deployment.id }}
+        run: |
+          repo="hibernate/$PROJECT"
+          original=$(gh api "repos/$repo/actions/runs/$SOURCE_RUN")
+          jq -e --arg repo "$repo" '
+            .repository.full_name == $repo and .head_repository.full_name == $repo
+          ' <<< "$original" >/dev/null
+          printf '[View requesting project run](%s/hibernate/%s/actions/runs/%s)\n' \
+            "$GITHUB_SERVER_URL" "$PROJECT" "$SOURCE_RUN" >> "$GITHUB_STEP_SUMMARY"
+          # Use the ref and SHA GitHub recorded when this run started. A branch can move
+          # while the request is queued.
+          branch=$(jq -er '.head_branch | strings | select(length > 0)' <<< "$original")
+          git check-ref-format --branch "$branch" >/dev/null
+          sha=$(jq -er '.head_sha | select(test("^[a-f0-9]{40}$"))' <<< "$original")
+          website=false
+          if [[ "$PROJECT" == hibernate.org || "$PROJECT" == in.relation.to ]]; then
+            # Site uploads are limited to the same two branches as the push triggers.
+            [[ "$branch" == production || "$branch" == staging ]]
+            jq -e '.event == "push" or .event == "workflow_dispatch"' <<< "$original" >/dev/null
+            website=true
+          else
+            # A maintainer's identity on an unrelated run does not authorize publishing.
+            jq -e '.event == "workflow_dispatch"' <<< "$original" >/dev/null
+          fi
+          directory=$(mktemp -d)
+          gh run download "$SOURCE_RUN" -R "$repo" -n publishing-request -D "$directory"
+          # The deployment is only a signal. The artifact binds the inputs to this exact
+          # record, so an old run cannot authorize a newly created deployment.
+          request=$(jq -esc --arg deployment "$DEPLOYMENT_ID" --arg branch "$branch" --arg sha "$sha" --argjson website "$website" '
+            select(length == 1) | .[0] |
+            select(.deployment_id == $deployment and
+              (if $website then .operation == "Website"
+               else .operation == "Release" or .operation == "Release dry run" or .operation == "Snapshot"
+               end) and
+              (.version | type == "string") and (.highlights | type == "string")) |
+            {operation, version, highlights, prepared, branch:$branch, sha:$sha}
+          ' "$directory/publishing-request.json")
+          # An artifact ID from another project run must never authorize a publication.
+          ids=$(gh api --paginate "repos/$repo/actions/runs/$SOURCE_RUN/artifacts" --jq '.artifacts[] | select(.expired == false) | .id' | jq -s .)
+          jq -e --argjson ids "$ids" '
+            (if (.operation | startswith("Release")) then .prepared["commits-artifact-id"]
+             else .prepared["artifact-id"] end | type == "string" and test("^[1-9][0-9]*$")) and
+            (.prepared | to_entries | map(select(.key | endswith("artifact-id")) | .value | select(. != "")) |
+             all(.[]; tonumber as $id | $ids | index($id) != null))
+          ' <<< "$request" >/dev/null
+          echo "request=$request" >> "$GITHUB_OUTPUT"
+      - name: Claim the deployment once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ github.event.deployment.id }}
+        run: |
+          statuses="repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses"
+          # The workflow concurrency group serializes signals for this record.
+          # Only a claim written by GitHub Actions counts.
+          gh api --paginate "$statuses" | jq -se '
+            flatten | all(.creator.login != "github-actions[bot]" or .state != "in_progress")
+          ' >/dev/null
+          gh api "$statuses" -f state=in_progress -F auto_inactive=false \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
+
+  release:
+    needs: verify-request
+    if: startsWith(fromJSON(needs.verify-request.outputs.request).operation, 'Release')
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release.yml
+    with:
+      prepared: ${{ toJSON(fromJSON(needs.verify-request.outputs.request).prepared) }}
+      project: ${{ needs.verify-request.outputs.project }}
+      branch: ${{ fromJSON(needs.verify-request.outputs.request).branch }}
+      sha: ${{ fromJSON(needs.verify-request.outputs.request).sha }}
+      scheduled: ${{ needs.verify-request.outputs.scheduled == 'true' }}
+      version: ${{ fromJSON(needs.verify-request.outputs.request).version }}
+      dry-run: ${{ fromJSON(needs.verify-request.outputs.request).operation == 'Release dry run' }}
+      highlights: ${{ fromJSON(needs.verify-request.outputs.request).highlights }}
+    secrets:
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+
+  snapshot:
+    needs: verify-request
+    if: fromJSON(needs.verify-request.outputs.request).operation == 'Snapshot'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/snapshot.yml
+    with:
+      prepared: ${{ toJSON(fromJSON(needs.verify-request.outputs.request).prepared) }}
+      project: ${{ needs.verify-request.outputs.project }}
+      branch: ${{ fromJSON(needs.verify-request.outputs.request).branch }}
+    secrets:
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+
+  website:
+    needs: verify-request
+    if: fromJSON(needs.verify-request.outputs.request).operation == 'Website'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/publish-website.yml
+    with:
+      prepared: ${{ toJSON(fromJSON(needs.verify-request.outputs.request).prepared) }}
+      project: ${{ needs.verify-request.outputs.project }}
+      branch: ${{ fromJSON(needs.verify-request.outputs.request).branch }}
+      sha: ${{ fromJSON(needs.verify-request.outputs.request).sha }}
+    secrets:
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+
+  report:
+    needs: [verify-request, release, snapshot, website]
+    if: always() && (needs.verify-request.result == 'success' || needs.verify-request.result == 'failure')
+    runs-on: ubuntu-slim
+    permissions:
+      deployments: write
+    steps:
+      - name: Report publication result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ github.event.deployment.id }}
+          REQUEST: ${{ needs.verify-request.result }}
+          RELEASE: ${{ needs.release.result }}
+          SNAPSHOT: ${{ needs.snapshot.result }}
+          WEBSITE: ${{ needs.website.result }}
+          PROJECT: ${{ needs.verify-request.outputs.project }}
+          REQUEST_JSON: ${{ needs.verify-request.outputs.request }}
+        run: |
+          statuses="repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ "$REQUEST" == failure ]]; then
+            # If a second queued event starts another run for this deployment,
+            # leave the status alone when the first run already claimed it.
+            if ! gh api --paginate "$statuses" | jq -se --arg url "$run_url" '
+              flatten | all(.creator.login != "github-actions[bot]" or .state != "in_progress" or .log_url == $url)
+            ' >/dev/null; then
+              exit 0
+            fi
+          fi
+          state=failure
+          if [[ "$RELEASE" == success || "$SNAPSHOT" == success || "$WEBSITE" == success ]]; then
+            state=success
+          fi
+          site_url=()
+          if [[ "$WEBSITE" == success ]]; then
+            branch=$(jq -er .branch <<< "$REQUEST_JSON")
+            host=$PROJECT
+            if [[ "$branch" == staging ]]; then host="staging.$host"; fi
+            site_url=(-f "environment_url=https://$host")
+          fi
+          gh api "$statuses" -f state="$state" -F auto_inactive=false \
+            -f log_url="$run_url/attempts/$GITHUB_RUN_ATTEMPT" "${site_url[@]}" --silent

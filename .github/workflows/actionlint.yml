@@ -1,3 +1,4 @@
+# Lint workflow changes in this repository and in projects that call this workflow.
 name: GitHub Actions linter
 
 on:
@@ -46,6 +47,21 @@ jobs:
             labels:
               - OracleTestPilot
           EOF
+          # actionlint 1.7.12 predates GitHub's concurrency.queue setting.
+          if [[ "$GITHUB_REPOSITORY" == hibernate/.github ]]; then
+            cat << 'EOF' >> .github/actionlint.yml
+          paths:
+            .github/workflows/release.yml:
+              ignore:
+                - '^unexpected key "queue" for "concurrency" section'
+            .github/workflows/snapshot.yml:
+              ignore:
+                - '^unexpected key "queue" for "concurrency" section'
+            .github/workflows/publish-website.yml:
+              ignore:
+                - '^unexpected key "queue" for "concurrency" section'
+          EOF
+          fi
       # https://github.com/rhysd/actionlint/blob/main/docs/usage.md#problem-matchers
       # https://raw.githubusercontent.com/rhysd/actionlint/main/.github/actionlint-matcher.json
       - name: Set up actionlint matcher

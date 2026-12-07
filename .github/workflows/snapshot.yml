@@ -1,0 +1,102 @@
+# Publish the selected project commit from an accepted request in hibernate/.github.
+# Consume the prepared artifacts from the authorized project run.
+
+name: Publish snapshot
+run-name: Snapshot ${{ inputs.project }} / ${{ inputs.branch }}
+on:
+  workflow_call:
+    inputs:
+      project:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      prepared:
+        type: string
+        required: true
+    secrets:
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  actions: read  # Verify the human actor on reruns.
+
+# Queue snapshot uploads per project branch to avoid overlapping writes to the same
+# snapshot version while allowing different series to build in parallel.
+concurrency:
+  group: snapshot-${{ inputs.project }}-${{ inputs.branch }}
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The Central token can publish releases as well as snapshots. Keep it off the runner
+  # that executes project build scripts. This runner checks that Maven staging is consistent before upload.
+  publish:
+    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.event_name == 'deployment_status'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check publishing permissions
+        id: authorization
+        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: ${{ inputs.project }}
+          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+      - name: Resolve publishing configuration
+        id: config
+        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: hibernate/${{ inputs.project }}
+          branch: ${{ inputs.branch }}
+      # Project preparation can finish after a policy change. Recheck on the uploader.
+      - name: Check snapshot support
+        if: fromJSON(steps.config.outputs.projects)[0].snapshots != true
+        run: |
+          echo "::error::Snapshot publishing is disabled for this project."
+          exit 1
+      # Track main so a failed job can pick up release-script fixes on retry.
+      # New script revisions must be able to consume the existing handoff artifact.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibernate/hibernate-release-scripts
+          ref: main
+          path: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ steps.authorization.outputs.read-token }}
+          repository: hibernate/${{ inputs.project }}
+          run-id: ${{ github.event.deployment.payload.run_id }}
+          artifact-ids: ${{ fromJSON(inputs.prepared).artifact-id }}
+          path: incoming
+          merge-multiple: true
+      - name: Verify staged snapshot layout and version
+        env:
+          PROJECT: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
+          VERSION: ${{ fromJSON(inputs.prepared).version }}
+        run: scripts/verify-staging.sh incoming "$PROJECT" "$VERSION"
+      - name: Load Central publishing credentials
+        id: credentials
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          USERNAME: op://Publishing/MAVEN_CENTRAL_TOKEN/username
+          TOKEN: op://Publishing/MAVEN_CENTRAL_TOKEN/credential
+      - name: Upload staged snapshots to Central
+        env:
+          JRELEASER_NEXUS2_USERNAME: ${{ steps.credentials.outputs.USERNAME }}
+          JRELEASER_NEXUS2_PASSWORD: ${{ steps.credentials.outputs.TOKEN }}
+          JRELEASER_SKIP_RELEASE: 'true'
+          JRELEASER_PROJECT_JAVA_GROUP_ID: ${{ fromJSON(inputs.prepared).group-id }}
+          VERSION: ${{ fromJSON(inputs.prepared).version }}
+        run: |
+          source scripts/jreleaser-setup.sh
+          scripts/jreleaser/bin/jreleaser deploy \
+            --config-file scripts/jreleaser/configuration/jreleaser_snapshot.yml \
+            --basedir "$GITHUB_WORKSPACE" \
+            "-Djreleaser.project.version=$VERSION"
