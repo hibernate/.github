@@ -32,7 +32,8 @@ esac
 MOCK
 chmod +x "$fixture/gh"
 deny() {
-  if env "$@" bash "$check" >/dev/null 2>&1; then
+  if env "$@" bash "$check" >"$fixture/denial.log" 2>&1; then
+    cat "$fixture/denial.log" >&2
     echo "Expected authorization to fail: $*" >&2
     exit 1
   fi

@@ -1,0 +1,19 @@
+# Run the shared workflow tests on pushes and pull requests in hibernate/.github.
+# Fixtures replace GitHub API calls so pull requests need no publishing secrets.
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test publishing authorization
+        run: bash .github/tests/run.sh actions/check-publishing-permissions/tests/check.sh
+      - name: Test publishing workflows
+        run: bash .github/tests/run.sh .github/tests/test_publishing.sh
