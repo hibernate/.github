@@ -15,8 +15,7 @@ Three reusable pieces, all managed from this repository:
 3. **`pr-cleanup.yml` workflow** — runs every four hours in `hibernate/.github`.
    It lists active Surge domains, checks the corresponding PRs in configured
    repositories, and removes previews for closed PRs even if previews have since been disabled.
-   When comment credentials are configured, it replaces the bot's preview links
-   with a removal notice after successful teardown.
+   After successful teardown, it replaces the bot's preview links with a removal notice.
 
 Feature flags and per-repo settings live in `project-config.yml`
 in this repository. Adding or removing features requires no changes in project repos.
@@ -34,8 +33,7 @@ in this repository. Adding or removing features requires no changes in project r
   and its PEM private key as the secret `PR_CLEANUP_APP_PRIVATE_KEY`.
   At the start of each sweep, the workflow mints a short-lived token for the
   configured repositories and uses it for both PR lookups and comment
-  updates. If either setting is absent, cleanup uses anonymous public PR
-  lookups and skips comment updates.
+  updates. Both app settings are required for cleanup.
 
 ## Integrating a new repository
 

@@ -26,8 +26,6 @@ jobs:
     concurrency: docs-preview-sweep
     permissions:
       contents: read
-    env:
-      APP_CONFIGURED: ${{ vars.PR_CLEANUP_APP_ID != '' && secrets.PR_CLEANUP_APP_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,11 +42,11 @@ jobs:
 
       - name: Create installation token for PR lookups and comments
         id: app-token
-        if: env.APP_CONFIGURED == 'true' && steps.config.outputs.repositories != ''
+        if: steps.config.outputs.repositories != ''
         uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
         with:
-          app-id: ${{ vars.PR_CLEANUP_APP_ID }}
-          private-key: ${{ secrets.PR_CLEANUP_APP_PRIVATE_KEY }}
+          app-id: ${{ vars.HIBERNATE_PR_CLEANUP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HIBERNATE_PR_CLEANUP_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ steps.config.outputs.repositories }}
           permission-pull-requests: write
@@ -79,14 +77,6 @@ jobs:
             | unique[]
           ' <<< "$projects")
 
-          get_pull() {
-            if [[ -n "$GH_TOKEN" ]]; then
-              gh api "$1"
-            else
-              curl "${curl_opts[@]}" --header 'Accept: application/vnd.github+json' "https://api.github.com/$1"
-            fi
-          }
-
           failed=0
           while IFS= read -r domain; do
             [[ -n "$domain" ]] || continue
@@ -96,7 +86,7 @@ jobs:
             repo=hibernate/$name
             number=${preview##*-pr-}
 
-            if ! pull=$(get_pull "repos/$repo/pulls/$number"); then
+            if ! pull=$(gh api "repos/$repo/pulls/$number"); then
               echo "::error::Failed to read $repo#$number"
               failed=1
               continue
