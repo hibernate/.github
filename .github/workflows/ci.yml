@@ -17,3 +17,5 @@ jobs:
         run: bash .github/tests/run.sh actions/check-publishing-permissions/tests/check.sh
       - name: Test publishing workflows
         run: bash .github/tests/run.sh .github/tests/test_publishing.sh
+      - name: Test snapshot metadata merging
+        run: bash .github/tests/run.sh .github/tests/test_snapshot_metadata.sh

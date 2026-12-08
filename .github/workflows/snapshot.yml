@@ -23,10 +23,10 @@ permissions:
   contents: read
   actions: read  # Verify the human actor on reruns.
 
-# Queue snapshot uploads per project branch to avoid overlapping writes to the same
-# snapshot version while allowing different series to build in parallel.
+# Branches publish into the same artifact-level metadata. Serialize the read/merge/upload
+# across all snapshot publishers here; project builds can still run in parallel.
 concurrency:
-  group: snapshot-${{ inputs.project }}-${{ inputs.branch }}
+  group: central-snapshot-upload
   queue: max
 
 defaults:
@@ -81,6 +81,20 @@ jobs:
           PROJECT: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
           VERSION: ${{ fromJSON(inputs.prepared).version }}
         run: scripts/verify-staging.sh incoming "$PROJECT" "$VERSION"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: shared
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      # Nexus2 uploads metadata as supplied. Merge the published versions before JReleaser
+      # computes checksums, using the same endpoint as its snapshot deployer.
+      - name: Merge published Maven metadata
+        env:
+          VERSION: ${{ fromJSON(inputs.prepared).version }}
+        run: |
+          repository=$(yq -er '.deploy.maven.nexus2.central-snapshots.snapshotUrl' scripts/jreleaser/configuration/jreleaser_snapshot.yml)
+          maven_bin=$(dirname "$(realpath "$(command -v mvn)")")
+          java -cp "$maven_bin/../lib/*" shared/.github/scripts/MergeSnapshotMetadata.java incoming "$repository" "$VERSION"
       - name: Load Central publishing credentials
         id: credentials
         uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1

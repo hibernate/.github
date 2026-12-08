@@ -160,6 +160,16 @@ to opt in.
 
 ### Nightly snapshots
 
+Manual and scheduled snapshot uploads share one queue in `hibernate/.github`.
+Before deploying, the publisher reads the remote artifact metadata, merges the
+version list and refreshes its checksums. A missing remote file (HTTP 404) is a
+first publication; other read errors stop the upload. Timestamped metadata
+inside the individual snapshot version directory comes from the new build.
+This preserves versions still present on Central. During migration, retire
+other writers for the same coordinates before enabling this publisher.
+See [the JReleaser metadata discussion](https://github.com/jreleaser/jreleaser/discussions/1862#discussioncomment-12979694).
+
+
 Set `settings.release.snapshots: true` in the shared config to enable snapshots
 for a project. Nightly discovery then includes recently updated `main` and numbered
 series branches. To opt in a specific branch, set `release.snapshots: true`
