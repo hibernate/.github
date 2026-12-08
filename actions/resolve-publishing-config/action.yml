@@ -55,7 +55,7 @@ runs:
             (.["java-version"] | tostring | test("^[1-9][0-9]*$")) and
             ((.release["version-policy"] // "final-stable") | . == "final-stable" or . == "unqualified-stable") and
             (.release["jira-version-project"] | . == null or type == "string") and
-            ([.release["snapshots"], .release["maven-central"], .release["gradle-plugin-portal"], .release["docs-upload"], .release.website] | all(.[]; . == null or type == "boolean")) and
+            ([.release["tag-strip-final"], .release["snapshots"], .release["maven-central"], .release["gradle-plugin-portal"], .release["docs-upload"], .release.website] | all(.[]; . == null or type == "boolean")) and
             (.release.jira | . == null or . == "always" or . == "scheduled" or . == "never")
           ' <<< "$MERGED" >/dev/null; then
             echo "::error::Missing or invalid publishing configuration for $REPO @ $BRANCH. Check release.scripts-project, build-system, java-version and release settings."
@@ -80,6 +80,7 @@ runs:
               "docs-upload": (.release["docs-upload"] // false),
               snapshots: (.release.snapshots | bool(false)),
               "maven-central": (.release["maven-central"] | bool(true)),
+              "tag-strip-final": (.release["tag-strip-final"] // false),
               "release-version-policy": (.release["version-policy"] // "final-stable"),
               "jira-version-project": (.release["jira-version-project"] // ""),
               "schedule-releases": ($project.settings.release["schedule-releases"] == true),

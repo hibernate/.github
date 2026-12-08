@@ -39,6 +39,7 @@ hibernate/hibernate-orm:
       schedule-snapshots: false
       schedule-releases: false
       scripts-project: orm
+      tag-strip-final: true
       group-id: org.hibernate.orm
       group-id-by-major:
         '5': org.hibernate
@@ -170,6 +171,7 @@ hibernate/hibernate-reactive:
       schedule-snapshots: false
       schedule-releases: false
       scripts-project: reactive
+      tag-strip-final: true
       group-id: org.hibernate.reactive
       snapshots: true
       docs-upload: true
@@ -248,6 +250,7 @@ hibernate/hibernate-nosql:
       schedule-snapshots: false
       schedule-releases: false
       scripts-project: nosql
+      tag-strip-final: true
       group-id: org.hibernate.nosql
       snapshots: true
       jira-version-project: HNSQL

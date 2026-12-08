@@ -129,6 +129,8 @@ flowchart LR
     Jira -->|"6. Wait for Jira update"| Website["<code>website</code><br/>Update website release metadata"]
 ```
 
+Git tags use the release version. Set `release.tag-strip-final: true` for projects whose stable tags omit `.Final`.
+
 JReleaser reads its primary Maven group ID from `settings.release.group-id` in
 `project-config.yml`. Use `group-id-by-major` when older versions use another primary
 group. This setting describes the project. The deployers upload the whole staged Maven
