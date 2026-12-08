@@ -59,9 +59,9 @@ RUN=$(jq '.head_branch="topic"' <<<"$RUN") reject 'website from topic branch'
 
 script=$(step publish-schedule-dispatch discover releases)
 export CONFIG='[
-  {"repository":"hibernate/hibernate-orm","scheduled-release-branches":["7.4"]},
-  {"repository":"hibernate/hibernate-tools","scheduled-release-branches":["6.6"]},
-  {"repository":"hibernate/unscheduled","scheduled-release-branches":[]}
+  {"repository":"hibernate/hibernate-orm","schedule-releases":true,"scheduled-release-branches":["7.4"]},
+  {"repository":"hibernate/hibernate-tools","schedule-releases":true,"scheduled-release-branches":["6.6"]},
+  {"repository":"hibernate/unscheduled","schedule-releases":false,"scheduled-release-branches":["main"]}
 ]'
 SCHEDULE='0 0 * * 0' run_step
 output targets | jq -e '. == [{"project":"hibernate-orm","branch":"7.4"}]' >/dev/null
@@ -70,8 +70,8 @@ output targets | jq -e '. == [{"project":"hibernate-tools","branch":"6.6"}]' >/d
 
 script=$(step publish-schedule-dispatch discover snapshots)
 CONFIG='[
-  {"repository":"hibernate/hibernate-orm","snapshot-default":true,"snapshot-branch-overrides":{"wip/9.0":true,"7.4":false}},
-  {"repository":"hibernate/disabled","snapshot-default":false,"snapshot-branch-overrides":{}}
+  {"repository":"hibernate/hibernate-orm","schedule-snapshots":true,"snapshot-default":true,"snapshot-branch-overrides":{"wip/9.0":true,"7.4":false}},
+  {"repository":"hibernate/disabled","schedule-snapshots":false,"snapshot-default":true,"snapshot-branch-overrides":{}}
 ]'
 gh() {
   [[ "$*" == *"repo=hibernate-orm"* ]] || return 1
@@ -104,4 +104,8 @@ REPO=all run_step
 orm=$(output projects | jq 'map(select(.repository == "hibernate/hibernate-orm"))')
 REPO=hibernate/hibernate-orm run_step
 output projects | jq -e --argjson orm "$orm" '. == $orm and .[0]["release-scripts-project"] == "orm"' >/dev/null
+BRANCH=wip/legacy VERSION=5.6.15.Final REPO=hibernate/hibernate-orm run_step
+output projects | jq -e '.[0]["group-id"] == "org.hibernate"' >/dev/null
+BRANCH=wip/legacy VERSION=6.6.0-SNAPSHOT REPO=hibernate/hibernate-orm run_step
+output projects | jq -e '.[0]["group-id"] == "org.hibernate.orm"' >/dev/null
 REPO=hibernate/unknown reject 'unknown project'

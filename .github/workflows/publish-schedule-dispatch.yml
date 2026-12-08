@@ -36,9 +36,13 @@ jobs:
             *) echo "::error::Unknown schedule $SCHEDULE"; exit 1 ;;
           esac
           echo "operation=$operation" >> "$GITHUB_OUTPUT"
+      # Use the resolver from this workflow revision so schedule gates and discovery change together.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Resolve publishing configuration for all projects
         id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: ./actions/resolve-publishing-config
         with:
           branch: main
           repository: all
@@ -50,7 +54,7 @@ jobs:
           CONFIG: ${{ steps.config.outputs.projects }}
         run: |
           targets=$(jq -ec --arg schedule "$SCHEDULE" '
-            [ .[]
+            [ .[] | select(.["schedule-releases"] == true)
              | (.repository | ltrimstr("hibernate/")) as $project
              | select(($project == "hibernate-tools") == ($schedule == "0 0 * * 2"))
              | .["scheduled-release-branches"][] | {project:$project, branch:.}]
@@ -64,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CONFIG: ${{ steps.config.outputs.projects }}
         run: |
-          projects=$(jq -c '.[] | select(.["snapshot-default"] or any(.["snapshot-branch-overrides"][]; .))' <<< "$CONFIG")
+          projects=$(jq -c '.[] | select(.["schedule-snapshots"] == true) | select(.["snapshot-default"] or any(.["snapshot-branch-overrides"][]; .))' <<< "$CONFIG")
           while IFS= read -r settings; do
             [[ -n "$settings" ]] || continue
             project=$(jq -r '.repository | ltrimstr("hibernate/")' <<< "$settings")

@@ -10,6 +10,9 @@ inputs:
   branch:
     description: Branch name to resolve overrides for
     required: true
+  version:
+    description: Publication version for resolving the primary Maven group ID
+    default: ''
 outputs:
   projects:
     description: JSON array of resolved publishing projects
@@ -23,6 +26,7 @@ runs:
       env:
         REPO: ${{ inputs.repository }}
         BRANCH: ${{ inputs.branch }}
+        VERSION: ${{ inputs.version }}
         MERGE_CONFIG: ${{ github.action_path }}/../merge-project-config.yq
       run: |
         if [[ "$REPO" != all && "${REPO%%/*}" != hibernate ]]; then
@@ -43,11 +47,14 @@ runs:
         if [[ "$REPO" != all ]]; then
           MERGED=$(jq -c --arg repo "$REPO" '.[$repo]' <<< "$CONFIG")
           if ! jq -e '
+            def groupid: type == "string" and test("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$");
+            (.release["group-id"] | groupid) and
+            (.release["group-id-by-major"] // {} | to_entries | all(.[]; (.key | test("^[0-9]+$")) and (.value | groupid))) and
             (.release["scripts-project"] | type == "string" and test("^[a-z][a-z0-9-]*$")) and
             (.["build-system"] | . == "gradle" or . == "maven") and
             (.["java-version"] | tostring | test("^[1-9][0-9]*$")) and
             ((.release["version-policy"] // "final-stable") | . == "final-stable" or . == "unqualified-stable") and
-            ([.release["jira-version-project"], .release["gradle-opts"]] | all(.[]; . == null or type == "string")) and
+            (.release["jira-version-project"] | . == null or type == "string") and
             ([.release["snapshots"], .release["maven-central"], .release["gradle-plugin-portal"], .release["docs-upload"], .release.website] | all(.[]; . == null or type == "boolean")) and
             (.release.jira | . == null or . == "always" or . == "scheduled" or . == "never")
           ' <<< "$MERGED" >/dev/null; then
@@ -56,7 +63,7 @@ runs:
           fi
         fi
 
-        projects=$(jq -c --argjson raw "$RAW_CONFIG" '
+        projects=$(jq -c --arg major "${VERSION%%.*}" --argjson raw "$RAW_CONFIG" '
           def bool(default): if . == null then default else . end;
           [to_entries[]
            | select((.key | startswith("hibernate/")) and .value.release["scripts-project"])
@@ -67,6 +74,7 @@ runs:
               repository: $repository,
               "build-system": .["build-system"],
               "java-version": .["java-version"],
+              "group-id": (.release["group-id-by-major"][$major] // .release["group-id"]),
               "release-scripts-project": .release["scripts-project"],
               "gradle-plugin-portal": (.release["gradle-plugin-portal"] // false),
               "docs-upload": (.release["docs-upload"] // false),
@@ -74,7 +82,8 @@ runs:
               "maven-central": (.release["maven-central"] | bool(true)),
               "release-version-policy": (.release["version-policy"] // "final-stable"),
               "jira-version-project": (.release["jira-version-project"] // ""),
-              "release-gradle-opts": (.release["gradle-opts"] // ""),
+              "schedule-releases": ($project.settings.release["schedule-releases"] == true),
+              "schedule-snapshots": ($project.settings.release["schedule-snapshots"] == true),
               "scheduled-release-branches": [$branch_config[] | select(.value.release.scheduled == true) | .key],
               "snapshot-default": ([$project.default.release.snapshots, $project.settings.release.snapshots]
                 | map(select(. != null)) | .[0] | bool(false)),

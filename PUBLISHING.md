@@ -131,6 +131,11 @@ flowchart LR
 
 ## Scheduled publishing
 
+All projects currently have both schedules disabled. To resume one operation for one project, enable
+`settings.release.schedule-releases` or `settings.release.schedule-snapshots` in
+[project-config.yml](project-config.yml). Branch rules apply only after that switch is on.
+Manual publishing is independent of these switches.
+
 Both release and snapshot schedules in `hibernate/.github` dispatch the project
 workflow by filename. Keep `.github/workflows/publish.yml` on the project's
 default branch and on every branch selected for scheduled publishing. The
@@ -275,8 +280,8 @@ The `wip/9.0` branch has `publish.yml` and builds `9.0.0-SNAPSHOT`. Select
 
 ### Publish a snapshot manually
 
-The `7.4` branch has `publish.yml` and builds `7.4.2-SNAPSHOT`. Nightly
-publishing usually covers recently updated series branches. To publish now,
+The `7.4` branch has `publish.yml` and builds `7.4.2-SNAPSHOT`. When enabled, nightly
+publishing covers recently updated series branches. To publish now,
 select `7.4`, choose **Snapshot**, and leave **Version** blank.
 
 ### Publish a snapshot from wip/9.0

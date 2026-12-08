@@ -36,9 +36,13 @@ hibernate/hibernate-orm:
     sonar-java-libraries: 'target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/target/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: orm
+      group-id: org.hibernate.orm
+      group-id-by-major:
+        '5': org.hibernate
       snapshots: true
-      gradle-opts: "-Dorg.gradle.jvmargs='-Dlog4j2.disableJmx -Xmx4g -XX:MaxMetaspaceSize=768m -Duser.language=en -Duser.country=US -Duser.timezone=UTC -Dfile.encoding=UTF-8'"
       jira-version-project: HHH
       gradle-plugin-portal: true
       docs-upload: true
@@ -80,7 +84,12 @@ hibernate/hibernate-validator:
     sonar-java-libraries: 'build/reports/target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'build/reports/target/site/jacoco-aggregate/jacoco.xml'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: validator
+      group-id: org.hibernate.validator
+      group-id-by-major:
+        '5': org.hibernate
       snapshots: true
       docs-upload: true
       jira: scheduled
@@ -123,7 +132,12 @@ hibernate/hibernate-search:
     sonar-java-libraries: 'build/reports/target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'build/reports/target/site/jacoco-aggregate/jacoco.xml'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: search
+      group-id: org.hibernate.search
+      group-id-by-major:
+        '5': org.hibernate
       snapshots: true
       docs-upload: true
       jira: scheduled
@@ -153,9 +167,11 @@ hibernate/hibernate-reactive:
     sonar-coverage-report: 'reporting/build/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     sonar-project-key: 'hibernate_hibernate-reactive'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: reactive
+      group-id: org.hibernate.reactive
       snapshots: true
-      gradle-opts: "-Dorg.gradle.jvmargs='-Dlog4j2.disableJmx -Xmx4g -XX:MaxMetaspaceSize=768m -Duser.language=en -Duser.country=US -Duser.timezone=UTC -Dfile.encoding=UTF-8'"
       docs-upload: true
       website: true
   branches:
@@ -209,7 +225,10 @@ hibernate/hibernate-models:
     sonar-java-libraries: 'build/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/build/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: models
+      group-id: org.hibernate.models
       snapshots: true
       version-policy: unqualified-stable
 
@@ -226,9 +245,11 @@ hibernate/hibernate-nosql:
     sonar-java-libraries: 'target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/target/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: nosql
+      group-id: org.hibernate.nosql
       snapshots: true
-      gradle-opts: "-Dorg.gradle.jvmargs='-Dlog4j2.disableJmx -Xmx4g -XX:MaxMetaspaceSize=768m -Duser.language=en -Duser.country=US -Duser.timezone=UTC -Dfile.encoding=UTF-8'"
       jira-version-project: HNSQL
       docs-upload: true
       jira: always
@@ -251,7 +272,10 @@ hibernate/hibernate-accessor:
     build-system: gradle
     java-version: '25'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: accessor
+      group-id: org.hibernate.accessor
       snapshots: true
       version-policy: unqualified-stable
 
@@ -260,7 +284,12 @@ hibernate/hibernate-tools:
     build-system: maven
     java-version: '25'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: tools
+      group-id: org.hibernate.tool
+      group-id-by-major:
+        '5': org.hibernate
       snapshots: true
       jira: scheduled
       gradle-plugin-portal: true
@@ -288,14 +317,20 @@ hibernate/hibernate-asciidoctor-extensions:
     build-system: maven
     java-version: '17'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: infra-extensions
+      group-id: org.hibernate.infra
 
 hibernate/hibernate-asciidoctor-theme:
   settings:
     build-system: maven
     java-version: '17'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: infra-theme
+      group-id: org.hibernate.infra
       snapshots: true
 
 hibernate/hibernate-commons-annotations:
@@ -303,21 +338,30 @@ hibernate/hibernate-commons-annotations:
     build-system: gradle
     java-version: '17'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: hcann
+      group-id: org.hibernate.common
 
 hibernate/hibernate-develocity-maven-extension:
   settings:
     build-system: maven
     java-version: '17'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: infra-develocity
+      group-id: org.hibernate.infra.develocity
 
 hibernate/hibernate-migration-recipes:
   settings:
     build-system: gradle
     java-version: '25'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: migration-recipes
+      group-id: org.hibernate.migration
       version-policy: unqualified-stable
 
 hibernate/quarkus-local-cache:
@@ -325,7 +369,10 @@ hibernate/quarkus-local-cache:
     build-system: maven
     java-version: '17'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: localcache
+      group-id: org.hibernate.local-cache
       version-policy: unqualified-stable
 
 hibernate/version-injection-plugin:
@@ -333,7 +380,10 @@ hibernate/version-injection-plugin:
     build-system: gradle
     java-version: '21'
     release:
+      schedule-snapshots: false
+      schedule-releases: false
       scripts-project: infra-gradle-plugin
+      group-id: org.hibernate.build.gradle
       version-policy: unqualified-stable
       gradle-plugin-portal: true
       maven-central: false
