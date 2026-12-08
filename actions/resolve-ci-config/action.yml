@@ -68,7 +68,8 @@ runs:
       env:
         REPO: ${{ inputs.repository }}
         BRANCH: ${{ inputs.branch }}
-        CONFIG_FILE: ${{ github.action_path }}/config.yml
+        MERGE_CONFIG: ${{ github.action_path }}/../merge-project-config.yq
+        CONFIG_FILE: ${{ github.action_path }}/../../project-config.yml
       run: |
         emit_defaults() {
           {
@@ -93,11 +94,8 @@ runs:
         fi
 
         # Merge all config layers once (branch > default > settings)
-        MERGED=$(yq e -o=json '
-          (.[strenv(REPO)].settings // {}) *
-          (.[strenv(REPO)].default // {}) *
-          (.[strenv(REPO)].branches[strenv(BRANCH)] // {})
-        ' "$CONFIG_FILE")
+        MERGED=$(yq -o=json --from-file "$MERGE_CONFIG" "$CONFIG_FILE" |
+          jq -c --arg repo "$REPO" '.[$repo]')
 
         DERIVED_SONAR_KEY="${REPO//\//_}"
 

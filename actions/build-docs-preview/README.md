@@ -15,7 +15,7 @@ Three reusable pieces, all managed from this repository:
 3. **`pr-cleanup.yml` reusable workflow** — triggered on PR close. Tears down the
    Surge site and updates the comment.
 
-Feature flags and per-repo settings live in `actions/resolve-ci-config/config.yml`
+Feature flags and per-repo settings live in `project-config.yml`
 in this repository. Adding or removing features requires no changes in project repos.
 
 ## Prerequisites
@@ -27,7 +27,7 @@ in this repository. Adding or removing features requires no changes in project r
 
 ### Step 1: Add to the configuration
 
-In this repository, add your repo to `actions/resolve-ci-config/config.yml`:
+In this repository, add your repo to `project-config.yml`:
 
 ```yaml
 hibernate/hibernate-example:

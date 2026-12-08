@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Exercise workflow shell steps with local GitHub API and configuration fixtures.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+export GITHUB_OUTPUT="$work/output" GITHUB_STEP_SUMMARY="$work/summary" TMPDIR="$work" RUNNER_TEMP="$work"
+
+step() {
+  JOB=$2 STEP=$3 yq -er '.jobs[strenv(JOB)].steps[] | select(.id == strenv(STEP) or .name == strenv(STEP)) | .run' "$root/.github/workflows/$1.yml"
+}
+
+run_step() {
+  : > "$GITHUB_OUTPUT"
+  bash -eo pipefail -c "$script"
+}
+
+reject() {
+  if run_step >rejected.log 2>&1; then
+    cat rejected.log >&2
+    echo "Expected rejection: $1" >&2
+    exit 1
+  fi
+}
+
+output() {
+  sed -n "s/^$1=//p" "$GITHUB_OUTPUT"
+}
+
+script=$(step publish-request-handler verify-request proof)
+gh() {
+  case "$1 $2" in
+    "api repos/hibernate/$PROJECT/actions/runs/9") echo "$RUN" ;;
+    "api --paginate") echo 123 ;;
+    "run download") echo "$REQUEST" > "${!#}/publishing-request.json" ;;
+    *) return 1 ;;
+  esac
+}
+export -f gh
+export PROJECT=hibernate-orm SOURCE_RUN=9 DEPLOYMENT_ID=42
+export RUN='{"repository":{"full_name":"hibernate/hibernate-orm"},"head_repository":{"full_name":"hibernate/hibernate-orm"},"head_branch":"release/7.4","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"workflow_dispatch"}'
+export REQUEST='{"deployment_id":"42","prepared":{"commits-artifact-id":"123"},"operation":"Release","dry_run":true,"version":"7.4.1.Final","highlights":"First line\nSecond line"}'
+run_step
+output request | jq -e --argjson expected "$REQUEST" --argjson run "$RUN" \
+  '. == ($expected | del(.deployment_id) | . + {branch:$run.head_branch, sha:$run.head_sha})' >/dev/null
+DEPLOYMENT_ID=43 reject 'deployment mismatch'
+RUN=$(jq '.head_repository.full_name="fork/hibernate-orm"' <<<"$RUN") reject 'fork'
+RUN=$(jq '.event="push"' <<<"$RUN") reject 'release on push'
+REQUEST=$(jq '.prepared["commits-artifact-id"]="999"' <<<"$REQUEST") reject 'foreign artifact'
+
+REQUEST=$(jq '.operation="Snapshot" | .prepared={"artifact-id":"123"}' <<<"$REQUEST") reject 'snapshot dry run'
+grep -q 'Dry run is currently supported only for releases' rejected.log
+PROJECT=hibernate.org
+RUN=$(jq '.repository.full_name="hibernate/hibernate.org" | .head_repository=.repository | .head_branch="staging" | .event="push"' <<<"$RUN")
+REQUEST=$(jq '.operation="Website" | .dry_run=false | .prepared={"artifact-id":"123"} | .version="" | .highlights=""' <<<"$REQUEST")
+run_step
+output request | jq -e '.operation == "Website"' >/dev/null
+RUN=$(jq '.event="pull_request"' <<<"$RUN") reject 'website on pull request'
+RUN=$(jq '.head_branch="topic"' <<<"$RUN") reject 'website from topic branch'
+
+script=$(step publish-schedule-dispatch discover schedule)
+for batch in releases tools-releases; do
+  DRY_RUN=true TRIGGER=$batch run_step
+  [[ $(output operation) == Release && $(output batch) == "$batch" ]]
+done
+DRY_RUN=false TRIGGER=releases run_step
+[[ $(output operation) == Release ]]
+DRY_RUN= TRIGGER='13 2 * * *' run_step
+[[ $(output operation) == Snapshot ]]
+DRY_RUN=true TRIGGER=snapshots reject 'snapshot dry run'
+
+script=$(step publish-schedule-dispatch discover releases)
+export CONFIG='[
+  {"repository":"hibernate/hibernate-orm","schedule-releases":true,"scheduled-release-branches":["7.4"]},
+  {"repository":"hibernate/hibernate-tools","schedule-releases":true,"scheduled-release-branches":["6.6"]},
+  {"repository":"hibernate/unscheduled","schedule-releases":false,"scheduled-release-branches":["main"]}
+]'
+BATCH=releases run_step
+output targets | jq -e '. == [{"project":"hibernate-orm","branch":"7.4"}]' >/dev/null
+BATCH=tools-releases run_step
+output targets | jq -e '. == [{"project":"hibernate-tools","branch":"6.6"}]' >/dev/null
+
+script=$(step publish-schedule-dispatch discover snapshots)
+CONFIG='[
+  {"repository":"hibernate/hibernate-orm","schedule-snapshots":true,"snapshot-default":true,"snapshot-branch-overrides":{"wip/9.0":true,"7.4":false}},
+  {"repository":"hibernate/disabled","schedule-snapshots":false,"snapshot-default":true,"snapshot-branch-overrides":{}}
+]'
+gh() {
+  [[ "$*" == *"repo=hibernate-orm"* ]] || return 1
+  jq -n --arg recent "$(date -u +%FT%TZ)" '{data:{repository:{refs:{nodes:[
+    {name:"main",target:{committedDate:$recent}},
+    {name:"7.4",target:{committedDate:$recent}},
+    {name:"7.3",target:{committedDate:"2000-01-01T00:00:00Z"}},
+    {name:"topic",target:{committedDate:$recent}},
+    {name:"wip/9.0",target:{committedDate:$recent}}
+  ]}}}}'
+}
+run_step
+output targets | jq -e '. == [{"project":"hibernate-orm","branch":"main"},{"project":"hibernate-orm","branch":"wip/9.0"}]' >/dev/null
+
+script=$(step publish-schedule-dispatch dispatch 'Dispatch project publishing')
+gh() { return 1; }
+PROJECT=hibernate-orm BRANCH=7.4 OPERATION=Release reject 'dispatch failed'
+
+script=$(step publish-website deploy 'Check the current branch tip')
+gh() { echo "$TIP"; }
+export SITE=hibernate.org BRANCH=staging SHA=current
+TIP=current run_step
+TIP=newer reject 'stale website'
+
+script=$(yq -er '.runs.steps[0].run' "$root/actions/resolve-publishing-config/action.yml")
+curl() { cp "$FIXTURE" "${!#}"; }
+export -f curl
+export BRANCH=main MERGE_CONFIG="$root/actions/merge-project-config.yq" FIXTURE="$root/project-config.yml"
+REPO=all run_step
+orm=$(output projects | jq 'map(select(.repository == "hibernate/hibernate-orm"))')
+REPO=hibernate/hibernate-orm run_step
+output projects | jq -e --argjson orm "$orm" '. == $orm and .[0]["release-scripts-project"] == "orm"' >/dev/null
+BRANCH=wip/legacy VERSION=5.6.15.Final REPO=hibernate/hibernate-orm run_step
+output projects | jq -e '.[0]["group-id"] == "org.hibernate"' >/dev/null
+BRANCH=wip/legacy VERSION=6.6.0-SNAPSHOT REPO=hibernate/hibernate-orm run_step
+output projects | jq -e '.[0]["group-id"] == "org.hibernate.orm"' >/dev/null
+REPO=hibernate/unknown reject 'unknown project'

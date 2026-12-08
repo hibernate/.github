@@ -1,0 +1,5 @@
+# Select repositories and merge settings, defaults, and branch overrides.
+to_entries
+| map(select(strenv(REPO) == "all" or .key == strenv(REPO)))
+| map(.value |= ((.settings // {}) * (.default // {}) * (.branches[strenv(BRANCH)] // {})))
+| from_entries

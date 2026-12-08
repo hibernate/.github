@@ -1,0 +1,38 @@
+# Refresh the public member list on hibernate.org every Saturday.
+# Changes to members.json trigger the site's ordinary production push workflow.
+name: Refresh website members
+on:
+  schedule:
+    - cron: '0 0 * * 6'
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load publisher App private key
+        id: credentials
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
+      - name: Create token for membership refresh
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+          private-key: ${{ steps.credentials.outputs.APP_PRIVATE_KEY }}
+          owner: hibernate
+          repositories: hibernate.org
+          permission-members: read
+          permission-contents: write
+      - name: Refresh public members and alumni
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: bash .github/scripts/update-website-members.sh

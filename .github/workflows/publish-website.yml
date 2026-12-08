@@ -1,0 +1,105 @@
+# Upload the website artifact for an accepted deployment request in hibernate/.github.
+# The site launcher supplies the selected commit and never receives the SSH key.
+name: Publish website
+on:
+  workflow_call:
+    inputs:
+      project:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      sha:
+        type: string
+        required: true
+      prepared:
+        type: string
+        required: true
+    secrets:
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # Site generation executes repository code. Transfer the generated files to a fresh runner
+  # so the build never has the SSH key shared by the two sites.
+  deploy:
+    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.event_name == 'deployment_status'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: website-deploy-${{ inputs.project }}-${{ inputs.branch }}
+      queue: max
+    steps:
+      - name: Authorize website publishing
+        id: authorization
+        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        with:
+          repository: ${{ inputs.project }}
+          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ steps.authorization.outputs.read-token }}
+          repository: hibernate/${{ inputs.project }}
+          run-id: ${{ github.event.deployment.payload.run_id }}
+          artifact-ids: ${{ fromJSON(inputs.prepared).artifact-id }}
+          merge-multiple: true
+          path: _site
+      # Builds can finish out of order. Check the tip after acquiring the deployment slot
+      # so a slower build of an older commit cannot overwrite a newer deployment.
+      - name: Check the current branch tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE: ${{ inputs.project }}
+          BRANCH: ${{ inputs.branch }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          tip=$(gh api "repos/hibernate/$SITE/branches/$BRANCH" --jq .commit.sha)
+          # Fail a superseded upload so GitHub does not report it as a successful deployment.
+          if [[ "$tip" != "$SHA" ]]; then
+            echo "::error::Deployment superseded because $BRANCH moved to $tip."
+            exit 1
+          fi
+      # Load the key after verification on the runner that only uploads files.
+      - name: Load website upload key
+        id: credentials
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          WEBSITE_DEPLOY_SSH_KEY: op://Publishing/WEBSITE_DEPLOY_SSH_KEY/private key
+      - name: Configure SSH for website upload
+        id: ssh
+        env:
+          SSH_KEY: ${{ steps.credentials.outputs.WEBSITE_DEPLOY_SSH_KEY }}
+          SSH_CONFIG: ${{ vars.RELEASE_SSH_CONFIG }}
+          KNOWN_HOSTS: ${{ vars.RELEASE_SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "${SSH_CONFIG:?Missing RELEASE_SSH_CONFIG}" > ~/.ssh/config
+          printf '%s\n' "${KNOWN_HOSTS:?Missing RELEASE_SSH_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          key=$(mktemp "$RUNNER_TEMP/website-ssh-key.XXXXXX")
+          printf '%s\n' "${SSH_KEY:?Missing WEBSITE_DEPLOY_SSH_KEY}" > "$key"
+          echo "key-path=$key" >> "$GITHUB_OUTPUT"
+      - name: Upload site to the web server
+        env:
+          SITE: ${{ inputs.project }}
+          BRANCH: ${{ inputs.branch }}
+          SSH_KEY_PATH: ${{ steps.ssh.outputs.key-path }}
+        run: |
+          trap 'rm -f "$SSH_KEY_PATH"' EXIT
+          directory=$SITE
+          options=()
+          if [[ "$BRANCH" == staging ]]; then
+            directory="staging-$SITE"
+          elif [[ "$SITE" == hibernate.org ]]; then
+            # The production web server maintains its own cache here.
+            options+=(--exclude=/cache)
+          fi
+          test -s _site/index.html || { echo "::error::Refusing to deploy a site without a homepage"; exit 1; }
+          rsync -rpch --delete --itemize-changes --chmod=D755,F644 "${options[@]}" \
+            -e "ssh -i $SSH_KEY_PATH" _site/ "ssh.websites.hibernate.org:/var/www/$directory/"

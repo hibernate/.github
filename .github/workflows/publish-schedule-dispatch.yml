@@ -1,0 +1,157 @@
+# Dispatch opted-in project launchers on a schedule or when a maintainer selects a batch.
+# Project runs submit the same deployment request as a maintainer's manual run.
+name: Schedule releases and snapshots
+on:
+  schedule:
+    - cron: '0 0 * * 0'
+    # Tools follows the ORM dependency bump on Tuesdays.
+    - cron: '0 0 * * 2'
+    - cron: '13 2 * * *'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Dispatch only projects opted into this batch
+        type: choice
+        required: true
+        options: [snapshots, releases, tools-releases]
+      dry-run:
+        description: Dry run (release batches only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  discover:
+    # A scheduler rerun could submit a duplicate release request. Retry the
+    # publishing run in hibernate/.github after a request has been accepted.
+    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-slim
+    outputs:
+      operation: ${{ steps.schedule.outputs.operation }}
+      targets: ${{ steps.releases.outputs.targets || steps.snapshots.outputs.targets }}
+    steps:
+      - name: Select the publishing operation
+        id: schedule
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+          TRIGGER: ${{ inputs.batch || github.event.schedule }}
+        run: |
+          case "$TRIGGER" in
+            '0 0 * * 0'|releases) batch=releases; operation=Release ;;
+            '0 0 * * 2'|tools-releases) batch=tools-releases; operation=Release ;;
+            '13 2 * * *'|snapshots) batch=snapshots; operation=Snapshot ;;
+            *) echo "::error::Unknown publishing batch $TRIGGER"; exit 1 ;;
+          esac
+          if [[ "$DRY_RUN" == true ]]; then
+            if [[ "$operation" == Snapshot ]]; then
+              echo "::error::Dry runs are supported only for release batches."
+              exit 1
+            fi
+          fi
+          printf 'batch=%s\noperation=%s\n' "$batch" "$operation" >> "$GITHUB_OUTPUT"
+      # Use the resolver from this workflow revision so schedule gates and discovery change together.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve publishing configuration for all projects
+        id: config
+        uses: ./actions/resolve-publishing-config
+        with:
+          branch: main
+          repository: all
+      - name: Select scheduled release targets
+        if: steps.schedule.outputs.operation == 'Release'
+        id: releases
+        env:
+          BATCH: ${{ steps.schedule.outputs.batch }}
+          CONFIG: ${{ steps.config.outputs.projects }}
+        run: |
+          targets=$(jq -ec --arg batch "$BATCH" '
+            [ .[] | select(.["schedule-releases"] == true)
+             | (.repository | ltrimstr("hibernate/")) as $project
+             | select(($project == "hibernate-tools") == ($batch == "tools-releases"))
+             | .["scheduled-release-branches"][] | {project:$project, branch:.}]
+          ' <<< "$CONFIG")
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+      # Coalesce pushes into one nightly snapshot per recently updated series.
+      - name: Select nightly snapshot targets
+        if: steps.schedule.outputs.operation == 'Snapshot'
+        id: snapshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ steps.config.outputs.projects }}
+        run: |
+          projects=$(jq -c '.[] | select(.["schedule-snapshots"] == true) | select(.["snapshot-default"] or any(.["snapshot-branch-overrides"][]; .))' <<< "$CONFIG")
+          while IFS= read -r settings; do
+            [[ -n "$settings" ]] || continue
+            project=$(jq -r '.repository | ltrimstr("hibernate/")' <<< "$settings")
+            # GraphQL binds $owner, $repo and $endCursor from the API arguments and pagination.
+            # shellcheck disable=SC2016
+            gh api graphql --paginate -f owner=hibernate -f repo="$project" -f query='
+              query($owner:String!, $repo:String!, $endCursor:String) {
+                repository(owner:$owner,name:$repo) { refs(refPrefix:"refs/heads/",first:100,after:$endCursor) {
+                  nodes { name target { ... on Commit { committedDate } } }
+                  pageInfo { hasNextPage endCursor }
+                } }
+              }' | jq -c --arg project "$project" --argjson settings "$settings" '
+                .data.repository.refs.nodes[] |
+                # Explicit branch settings also allow non-series branches.
+                select(.name as $branch | $settings["snapshot-branch-overrides"] as $overrides |
+                  if $overrides | has($branch) then $overrides[$branch]
+                  else $settings["snapshot-default"] and ($branch | test("^(main|[0-9]+[.][0-9]+)$"))
+                  end) |
+                select((.target.committedDate | fromdateiso8601) > now - 86400) |
+                {project:$project, branch:.name}'
+          done <<< "$projects" > "$RUNNER_TEMP/targets.jsonl"
+          echo "targets=$(jq -sc . "$RUNNER_TEMP/targets.jsonl")" >> "$GITHUB_OUTPUT"
+
+  dispatch:
+    name: Dispatch ${{ needs.discover.outputs.operation }}${{ inputs.dry-run && ' dry run' || '' }} for ${{ matrix.target.project }} @ ${{ matrix.target.branch }}
+    needs: discover
+    if: needs.discover.outputs.targets != '[]'
+    runs-on: ubuntu-slim
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.discover.outputs.targets) }}
+    steps:
+      - name: Load publisher App key
+        id: key
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
+      - name: Create project dispatch token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
+          private-key: ${{ steps.key.outputs.APP_PRIVATE_KEY }}
+          owner: hibernate
+          repositories: ${{ matrix.target.project }}
+          # The dispatch endpoint requires Actions write on the target project.
+          permission-actions: write
+      - name: Dispatch project publishing
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PROJECT: ${{ matrix.target.project }}
+          BRANCH: ${{ matrix.target.branch }}
+          DRY_RUN: ${{ inputs.dry-run || false }}
+          OPERATION: ${{ needs.discover.outputs.operation }}
+        run: |
+          # The ref selects both the launcher and the commit to publish.
+          # Let dispatch errors surface so missing launchers fail the scheduler.
+          url=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/hibernate/$PROJECT/actions/workflows/publish.yml/dispatches" \
+            -f "ref=$BRANCH" -f "inputs[operation]=$OPERATION" -f "inputs[dry-run]=$DRY_RUN" -F return_run_details=true \
+            --jq '.html_url // empty')
+          if [[ -n "$url" ]]; then
+            printf '[Project publishing request](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          fi
