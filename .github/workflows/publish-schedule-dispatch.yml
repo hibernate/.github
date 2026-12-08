@@ -1,4 +1,4 @@
-# Select release or snapshot branches for each cron and dispatch their project launchers.
+# Dispatch opted-in project launchers on a schedule or when a maintainer selects a batch.
 # Project runs submit the same deployment request as a maintainer's manual run.
 name: Schedule releases and snapshots
 on:
@@ -7,6 +7,17 @@ on:
     # Tools follows the ORM dependency bump on Tuesdays.
     - cron: '0 0 * * 2'
     - cron: '13 2 * * *'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Dispatch only projects opted into this batch
+        type: choice
+        required: true
+        options: [snapshots, releases, tools-releases]
+      dry-run:
+        description: Dry run (release batches only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,14 +39,22 @@ jobs:
       - name: Select the publishing operation
         id: schedule
         env:
-          SCHEDULE: ${{ github.event.schedule }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          TRIGGER: ${{ inputs.batch || github.event.schedule }}
         run: |
-          case "$SCHEDULE" in
-            '0 0 * * 0'|'0 0 * * 2') operation=Release ;;
-            '13 2 * * *') operation=Snapshot ;;
-            *) echo "::error::Unknown schedule $SCHEDULE"; exit 1 ;;
+          case "$TRIGGER" in
+            '0 0 * * 0'|releases) batch=releases; operation=Release ;;
+            '0 0 * * 2'|tools-releases) batch=tools-releases; operation=Release ;;
+            '13 2 * * *'|snapshots) batch=snapshots; operation=Snapshot ;;
+            *) echo "::error::Unknown publishing batch $TRIGGER"; exit 1 ;;
           esac
-          echo "operation=$operation" >> "$GITHUB_OUTPUT"
+          if [[ "$DRY_RUN" == true ]]; then
+            if [[ "$operation" == Snapshot ]]; then
+              echo "::error::Dry runs are supported only for release batches."
+              exit 1
+            fi
+          fi
+          printf 'batch=%s\noperation=%s\n' "$batch" "$operation" >> "$GITHUB_OUTPUT"
       # Use the resolver from this workflow revision so schedule gates and discovery change together.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,13 +69,13 @@ jobs:
         if: steps.schedule.outputs.operation == 'Release'
         id: releases
         env:
-          SCHEDULE: ${{ github.event.schedule }}
+          BATCH: ${{ steps.schedule.outputs.batch }}
           CONFIG: ${{ steps.config.outputs.projects }}
         run: |
-          targets=$(jq -ec --arg schedule "$SCHEDULE" '
+          targets=$(jq -ec --arg batch "$BATCH" '
             [ .[] | select(.["schedule-releases"] == true)
              | (.repository | ltrimstr("hibernate/")) as $project
-             | select(($project == "hibernate-tools") == ($schedule == "0 0 * * 2"))
+             | select(($project == "hibernate-tools") == ($batch == "tools-releases"))
              | .["scheduled-release-branches"][] | {project:$project, branch:.}]
           ' <<< "$CONFIG")
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
@@ -91,7 +110,7 @@ jobs:
           echo "targets=$(jq -sc . "$RUNNER_TEMP/targets.jsonl")" >> "$GITHUB_OUTPUT"
 
   dispatch:
-    name: Dispatch publishing for ${{ matrix.target.project }} @ ${{ matrix.target.branch }}
+    name: Dispatch ${{ needs.discover.outputs.operation }}${{ inputs.dry-run && ' dry run' || '' }} for ${{ matrix.target.project }} @ ${{ matrix.target.branch }}
     needs: discover
     if: needs.discover.outputs.targets != '[]'
     runs-on: ubuntu-slim
@@ -122,13 +141,14 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           PROJECT: ${{ matrix.target.project }}
           BRANCH: ${{ matrix.target.branch }}
+          DRY_RUN: ${{ inputs.dry-run || false }}
           OPERATION: ${{ needs.discover.outputs.operation }}
         run: |
           # The ref selects both the launcher and the commit to publish.
           # Let dispatch errors surface so missing launchers fail the scheduler.
           url=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' \
             "repos/hibernate/$PROJECT/actions/workflows/publish.yml/dispatches" \
-            -f "ref=$BRANCH" -f "inputs[operation]=$OPERATION" -F return_run_details=true \
+            -f "ref=$BRANCH" -f "inputs[operation]=$OPERATION" -f "inputs[dry-run]=$DRY_RUN" -F return_run_details=true \
             --jq '.html_url // empty')
           if [[ -n "$url" ]]; then
             printf '[Project publishing request](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"

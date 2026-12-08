@@ -52,7 +52,7 @@ jobs:
       - name: Resolve publishing configuration
         if: inputs.validate-only
         id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: hibernate/.github/actions/resolve-publishing-config@9a6a1acc3601368cef3b0dc635d4555c80906003
         with:
           repository: hibernate/${{ inputs.project }}
           branch: ${{ inputs.branch }}

@@ -54,7 +54,7 @@ jobs:
     steps:
       # Plugin validation policy comes from shared configuration on the trusted runner.
       - id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: hibernate/.github/actions/resolve-publishing-config@9a6a1acc3601368cef3b0dc635d4555c80906003
         with:
           repository: hibernate/${{ inputs.project }}
           branch: ${{ inputs.branch }}
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       central-deployment-id: ${{ steps.publication.outputs.central-deployment-id }}
-      group-id: ${{ steps.handoff.outputs.group-id }}
+      group-id: ${{ fromJSON(steps.config.outputs.projects)[0].group-id }}
       gradle-plugin-portal: ${{ fromJSON(steps.config.outputs.projects)[0].gradle-plugin-portal }}
       java-version: ${{ fromJSON(steps.config.outputs.projects)[0].java-version }}
       release-scripts-project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
@@ -112,10 +112,11 @@ jobs:
       # so credentialed follow-ups take their settings directly from hibernate/.github main.
       - name: Resolve publishing configuration
         id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: hibernate/.github/actions/resolve-publishing-config@9a6a1acc3601368cef3b0dc635d4555c80906003
         with:
           repository: hibernate/${{ inputs.project }}
           branch: ${{ inputs.branch }}
+          version: ${{ env.RELEASE }}
       # Track main so a failed job can pick up release-script fixes on retry.
       # New script revisions must be able to consume the existing handoff artifact.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -144,7 +145,6 @@ jobs:
           path: incoming/publication
           merge-multiple: true
       - name: Verify the handoff in a clean publishing workspace
-        id: handoff
         working-directory: publisher
         env:
           project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
@@ -164,15 +164,6 @@ jobs:
           git remote add origin "https://github.com/hibernate/$REPOSITORY.git"
           git fetch --tags origin "$RELEASE_BASE_SHA:refs/prepared/base"
           "$SCRIPTS/restore-prepared-release.sh" "$project" "$BRANCH" "$RELEASE" "$RELEASE_BASE_SHA" "$GITHUB_WORKSPACE/incoming" "$DEVELOPMENT"
-          # JReleaser's groupId must come from trusted settings, never a Maven invocation on this runner.
-          case "$project" in
-            search) group=org.hibernate.search ;;
-            validator) group=org.hibernate.validator ;;
-            tools) group=org.hibernate.tool ;;
-            *) group=$("$SCRIPTS/determine-current-project-groupid.sh" "$project") ;;
-          esac
-          echo "RELEASE_GROUP_ID=$group" >> "$GITHUB_ENV"
-          echo "group-id=$group" >> "$GITHUB_OUTPUT"
       - name: Load publishing credentials from 1Password
         id: credentials
         uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
@@ -230,6 +221,7 @@ jobs:
       - name: Publish release and stage Maven Central artifacts
         id: publication
         env:
+          RELEASE_GROUP_ID: ${{ fromJSON(steps.config.outputs.projects)[0].group-id }}
           MAVEN_CENTRAL: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central }}
           project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
           HIGHLIGHTS: ${{ inputs.highlights }}

@@ -40,7 +40,7 @@ gh() {
 export -f gh
 export PROJECT=hibernate-orm SOURCE_RUN=9 DEPLOYMENT_ID=42
 export RUN='{"repository":{"full_name":"hibernate/hibernate-orm"},"head_repository":{"full_name":"hibernate/hibernate-orm"},"head_branch":"release/7.4","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"workflow_dispatch"}'
-export REQUEST='{"deployment_id":"42","prepared":{"commits-artifact-id":"123"},"operation":"Release dry run","version":"7.4.1.Final","highlights":"First line\nSecond line"}'
+export REQUEST='{"deployment_id":"42","prepared":{"commits-artifact-id":"123"},"operation":"Release","dry_run":true,"version":"7.4.1.Final","highlights":"First line\nSecond line"}'
 run_step
 output request | jq -e --argjson expected "$REQUEST" --argjson run "$RUN" \
   '. == ($expected | del(.deployment_id) | . + {branch:$run.head_branch, sha:$run.head_sha})' >/dev/null
@@ -49,13 +49,26 @@ RUN=$(jq '.head_repository.full_name="fork/hibernate-orm"' <<<"$RUN") reject 'fo
 RUN=$(jq '.event="push"' <<<"$RUN") reject 'release on push'
 REQUEST=$(jq '.prepared["commits-artifact-id"]="999"' <<<"$REQUEST") reject 'foreign artifact'
 
+REQUEST=$(jq '.operation="Snapshot" | .prepared={"artifact-id":"123"}' <<<"$REQUEST") reject 'snapshot dry run'
+grep -q 'Dry run is currently supported only for releases' rejected.log
 PROJECT=hibernate.org
 RUN=$(jq '.repository.full_name="hibernate/hibernate.org" | .head_repository=.repository | .head_branch="staging" | .event="push"' <<<"$RUN")
-REQUEST=$(jq '.operation="Website" | .prepared={"artifact-id":"123"} | .version="" | .highlights=""' <<<"$REQUEST")
+REQUEST=$(jq '.operation="Website" | .dry_run=false | .prepared={"artifact-id":"123"} | .version="" | .highlights=""' <<<"$REQUEST")
 run_step
 output request | jq -e '.operation == "Website"' >/dev/null
 RUN=$(jq '.event="pull_request"' <<<"$RUN") reject 'website on pull request'
 RUN=$(jq '.head_branch="topic"' <<<"$RUN") reject 'website from topic branch'
+
+script=$(step publish-schedule-dispatch discover schedule)
+for batch in releases tools-releases; do
+  DRY_RUN=true TRIGGER=$batch run_step
+  [[ $(output operation) == Release && $(output batch) == "$batch" ]]
+done
+DRY_RUN=false TRIGGER=releases run_step
+[[ $(output operation) == Release ]]
+DRY_RUN= TRIGGER='13 2 * * *' run_step
+[[ $(output operation) == Snapshot ]]
+DRY_RUN=true TRIGGER=snapshots reject 'snapshot dry run'
 
 script=$(step publish-schedule-dispatch discover releases)
 export CONFIG='[
@@ -63,9 +76,9 @@ export CONFIG='[
   {"repository":"hibernate/hibernate-tools","schedule-releases":true,"scheduled-release-branches":["6.6"]},
   {"repository":"hibernate/unscheduled","schedule-releases":false,"scheduled-release-branches":["main"]}
 ]'
-SCHEDULE='0 0 * * 0' run_step
+BATCH=releases run_step
 output targets | jq -e '. == [{"project":"hibernate-orm","branch":"7.4"}]' >/dev/null
-SCHEDULE='0 0 * * 2' run_step
+BATCH=tools-releases run_step
 output targets | jq -e '. == [{"project":"hibernate-tools","branch":"6.6"}]' >/dev/null
 
 script=$(step publish-schedule-dispatch discover snapshots)

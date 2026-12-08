@@ -88,15 +88,20 @@ jobs:
             select(length == 1) | .[0] |
             select(.deployment_id == $deployment and
               (if $website then .operation == "Website"
-               else .operation == "Release" or .operation == "Release dry run" or .operation == "Snapshot"
+               else .operation == "Release" or .operation == "Snapshot"
                end) and
+              (.dry_run | type == "boolean") and
               (.version | type == "string") and (.highlights | type == "string")) |
-            {operation, version, highlights, prepared, branch:$branch, sha:$sha}
+            {operation, dry_run, version, highlights, prepared, branch:$branch, sha:$sha}
           ' "$directory/publishing-request.json")
+          if jq -e '.dry_run and .operation != "Release"' <<< "$request" >/dev/null; then
+            echo "::error::Dry run is currently supported only for releases."
+            exit 1
+          fi
           # An artifact ID from another project run must never authorize a publication.
           ids=$(gh api --paginate "repos/$repo/actions/runs/$SOURCE_RUN/artifacts" --jq '.artifacts[] | select(.expired == false) | .id' | jq -s .)
           jq -e --argjson ids "$ids" '
-            (if (.operation | startswith("Release")) then .prepared["commits-artifact-id"]
+            (if .operation == "Release" then .prepared["commits-artifact-id"]
              else .prepared["artifact-id"] end | type == "string" and test("^[1-9][0-9]*$")) and
             (.prepared | to_entries | map(select(.key | endswith("artifact-id")) | .value | select(. != "")) |
              all(.[]; tonumber as $id | $ids | index($id) != null))
@@ -118,7 +123,7 @@ jobs:
 
   release:
     needs: verify-request
-    if: startsWith(fromJSON(needs.verify-request.outputs.request).operation, 'Release')
+    if: fromJSON(needs.verify-request.outputs.request).operation == 'Release'
     permissions:
       contents: read
       actions: read
@@ -130,7 +135,7 @@ jobs:
       sha: ${{ fromJSON(needs.verify-request.outputs.request).sha }}
       scheduled: ${{ needs.verify-request.outputs.scheduled == 'true' }}
       version: ${{ fromJSON(needs.verify-request.outputs.request).version }}
-      dry-run: ${{ fromJSON(needs.verify-request.outputs.request).operation == 'Release dry run' }}
+      dry-run: ${{ fromJSON(needs.verify-request.outputs.request).dry_run }}
       highlights: ${{ fromJSON(needs.verify-request.outputs.request).highlights }}
     secrets:
       OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}

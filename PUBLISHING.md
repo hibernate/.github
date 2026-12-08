@@ -5,8 +5,8 @@ A release dry run exercises the configured Jira and website updates. It prepares
 ## Manual publishing
 
 In the project’s **Actions → Publish release or snapshot** workflow, select **Run workflow**
-and select the target in GitHub’s **Branch** dropdown. Choose release, dry run,
-or snapshot. You need Maintain or Admin on the project. Supply an explicit release
+and select the target in GitHub’s **Branch** dropdown. Choose **Release** or **Snapshot**. Select **Dry run** for a rehearsal.
+The handler currently accepts dry runs only for releases. You need Maintain or Admin on the project. Supply an explicit release
 version unless you want to infer a patch release on its matching `x.y` branch.
 
 The project run waits up to five minutes for a direct link to the publishing run in
@@ -34,7 +34,7 @@ For each project, make these changes manually:
 4. **Install the launcher.** Copy the [template](.github/templates/publish.yml)
    to `.github/workflows/publish.yml` on the default branch and each branch
    that will publish, including [feature branches](#release-from-wip90). Keep the template’s `contents: read` permission so the shared build can check out the selected commit. Update applicable [Actions policies](#github-apps-and-secrets).
-5. **Verify the handoff.** As a maintainer, run **Release dry run** from the project
+5. **Verify the handoff.** As a maintainer, choose **Release** with **Dry run** checked from the project
    and follow the deployment status to the publishing run in `hibernate/.github`. Once the handoff works,
    switch off the old publishing jobs and enable the desired publishing schedules.
    Set `release.scheduled: true` under each opted-in branch in the shared config.
@@ -129,9 +129,17 @@ flowchart LR
     Jira -->|"6. Wait for Jira update"| Website["<code>website</code><br/>Update website release metadata"]
 ```
 
+JReleaser reads its primary Maven group ID from `settings.release.group-id` in
+`project-config.yml`. Use `group-id-by-major` when older versions use another primary
+group. This setting describes the project. The deployers upload the whole staged Maven
+repository, including relocation POMs under their original coordinates.
+
 ## Scheduled publishing
 
-All projects currently have both schedules disabled. To resume one operation for one project, enable
+The dispatcher runs on its regular schedule. Maintainers can also select a batch manually
+with **Schedule releases and snapshots** on `hibernate/.github` main. Both entry points
+honor the same per-project switches. All projects currently have both switches disabled.
+To resume one operation for one project, enable
 `settings.release.schedule-releases` or `settings.release.schedule-snapshots` in
 [project-config.yml](project-config.yml). Branch rules apply only after that switch is on.
 Manual publishing is independent of these switches.
@@ -144,8 +152,9 @@ appear in the scheduler run.
 
 ### Scheduled releases
 
-The shared release schedule runs on Sundays. Hibernate Tools runs on Tuesdays
-after the ORM dependency bump. Set `release.scheduled: true` under the branch
+When starting either release batch manually, select **Dry run** to dispatch the same opted-in branches in dry-run mode.
+
+The Sunday release batch excludes Hibernate Tools. Tools runs on Tuesdays after the ORM dependency bump. Set `release.scheduled: true` under the branch
 in the [shared project configuration](project-config.yml)
 to opt in.
 

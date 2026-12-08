@@ -7,6 +7,9 @@ on:
       operation:
         type: string
         required: true
+      dry-run:
+        type: boolean
+        default: false
       version:
         type: string
       highlights:
@@ -23,7 +26,7 @@ defaults:
 
 jobs:
   prepare-release:
-    if: startsWith(inputs.operation, 'Release') && github.repository_owner == 'hibernate' && github.run_attempt == 1
+    if: inputs.operation == 'Release' && github.repository_owner == 'hibernate' && github.run_attempt == 1
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -48,7 +51,7 @@ jobs:
     steps:
       - name: Resolve publishing configuration
         id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: hibernate/.github/actions/resolve-publishing-config@9a6a1acc3601368cef3b0dc635d4555c80906003
         with:
           repository: ${{ github.repository }}
           branch: ${{ github.ref_name }}
@@ -164,12 +167,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.stage.outputs.version }}
-      group-id: ${{ steps.stage.outputs.group-id }}
       artifact-id: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - name: Resolve publishing configuration
         id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: hibernate/.github/actions/resolve-publishing-config@9a6a1acc3601368cef3b0dc635d4555c80906003
         with:
           repository: ${{ github.repository }}
           branch: ${{ github.ref_name }}
@@ -212,11 +214,7 @@ jobs:
           DISABLE_REMOTE_GRADLE_CACHE: 'true'
           SNAPSHOT_STAGING_DIRECTORY: ${{ github.workspace }}/handoff
         run: |
-          # ORM resolves its Maven group from the branch name. Keep the selected commit.
-          git switch -C "$GITHUB_REF_NAME" HEAD
           version=$(../scripts/determine-current-version.sh "$PROJECT")
-          group_id=$(../scripts/determine-current-project-groupid.sh "$PROJECT")
-          echo "group-id=$group_id" >> "$GITHUB_OUTPUT"
           ../scripts/snapshot-deploy.sh "$PROJECT" "$version"
           ../scripts/verify-staging.sh "$SNAPSHOT_STAGING_DIRECTORY" "$PROJECT" "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -271,20 +269,21 @@ jobs:
     steps:
       - name: Validate request inputs
         env:
-          PREPARED: ${{ toJSON(startsWith(inputs.operation, 'Release') && needs.prepare-release.outputs || inputs.operation == 'Snapshot' && needs.prepare-snapshot.outputs || needs.prepare-website.outputs) }}
+          PREPARED: ${{ toJSON(inputs.operation == 'Release' && needs.prepare-release.outputs || inputs.operation == 'Snapshot' && needs.prepare-snapshot.outputs || needs.prepare-website.outputs) }}
+          DRY_RUN: ${{ inputs.dry-run }}
           OPERATION: ${{ inputs.operation }}
           VERSION: ${{ inputs.version }}
           HIGHLIGHTS: ${{ inputs.highlights }}
         run: |
-          case "$OPERATION" in Release|'Release dry run'|Snapshot|Website) ;; *) exit 1 ;; esac
+          case "$OPERATION" in Release|Snapshot|Website) ;; *) exit 1 ;; esac
           if [[ -n "$VERSION" ]]; then
             [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.(Final|(Alpha|Beta|CR)[0-9]+))?$ ]]
           fi
           if [[ "$OPERATION" == Snapshot || "$OPERATION" == Website ]]; then
             [[ -z "$VERSION$HIGHLIGHTS" ]]
           fi
-          jq -n --argjson prepared "$PREPARED" --arg operation "$OPERATION" --arg version "$VERSION" --arg highlights "$HIGHLIGHTS" \
-            '{operation:$operation, version:$version, highlights:$highlights, prepared:$prepared}' > request.json
+          jq -n --argjson dry_run "$DRY_RUN" --argjson prepared "$PREPARED" --arg operation "$OPERATION" --arg version "$VERSION" --arg highlights "$HIGHLIGHTS" \
+            '{operation:$operation, dry_run:$dry_run, version:$version, highlights:$highlights, prepared:$prepared}' > request.json
       - name: Create central deployment token
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -302,7 +301,7 @@ jobs:
           jq --arg repository "$GITHUB_REPOSITORY" --arg run "$GITHUB_RUN_ID" '
             {ref:"main", task:"publishing-request", environment:$repository, auto_merge:false,
              required_contexts:[], production_environment:false, transient_environment:true,
-             payload:{repository:$repository, run_id:$run, operation:.operation}}' request.json |
+             payload:{repository:$repository, run_id:$run, operation:(.operation + (if .dry_run then " dry run" else "" end))}}' request.json |
             gh api repos/hibernate/.github/deployments --input - --jq '"id=\(.id)"' >> "$GITHUB_OUTPUT"
       # Bind the exact inputs to a GitHub-hosted artifact of the source run.
       # Possession of the deployment App key alone cannot create this artifact.
