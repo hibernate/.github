@@ -41,7 +41,6 @@ hibernate/hibernate-orm:
       gradle-opts: "-Dorg.gradle.jvmargs='-Dlog4j2.disableJmx -Xmx4g -XX:MaxMetaspaceSize=768m -Duser.language=en -Duser.country=US -Duser.timezone=UTC -Dfile.encoding=UTF-8'"
       jira-version-project: HHH
       gradle-plugin-portal: true
-      sourceforge: true
       docs-upload: true
       jira: always
       website: true
@@ -231,7 +230,6 @@ hibernate/hibernate-nosql:
       snapshots: true
       gradle-opts: "-Dorg.gradle.jvmargs='-Dlog4j2.disableJmx -Xmx4g -XX:MaxMetaspaceSize=768m -Duser.language=en -Duser.country=US -Duser.timezone=UTC -Dfile.encoding=UTF-8'"
       jira-version-project: HNSQL
-      sourceforge: true
       docs-upload: true
       jira: always
       website: true
@@ -266,7 +264,6 @@ hibernate/hibernate-tools:
       snapshots: true
       jira: scheduled
       gradle-plugin-portal: true
-      sourceforge: true
   branches:
     '6.2':
       java-version: '17'

@@ -183,9 +183,7 @@ jobs:
           MAVEN_CENTRAL_TOKEN: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central == true && 'op://Publishing/MAVEN_CENTRAL_TOKEN/credential' || '' }}
           RELEASE_GPG_PRIVATE_KEY: op://Publishing/RELEASE_GPG_PRIVATE_KEY/add more/text
           RELEASE_GPG_PASSPHRASE: op://Publishing/RELEASE_GPG_PRIVATE_KEY/password
-          # Models and Accessor skip the docs upload. ORM and NoSQL also use a separate SourceForge identity.
           RELEASE_DOCS_SSH_KEY: ${{ fromJSON(steps.config.outputs.projects)[0].docs-upload == true && 'op://Publishing/DOCS_SSH_KEY/private key?ssh-format=openssh' || '' }}
-          RELEASE_SOURCEFORGE_SSH_KEY: ${{ fromJSON(steps.config.outputs.projects)[0].sourceforge == true && 'op://Publishing/SOURCEFORGE_SSH_KEY/private key?ssh-format=openssh' || '' }}
 
       # The App can be granted a branch-rule bypass for release pushes. Limit each token
       # to the repository being released, even when the installation covers multiple projects.
@@ -208,11 +206,12 @@ jobs:
           echo "::error::Could not create the publisher token for hibernate/$PROJECT. In https://github.com/organizations/hibernate/settings/apps/hibernate-publisher/installations select the hibernate installation, add hibernate/$PROJECT to its repository access, and approve Contents and Issues read/write permissions."
           echo "If access is already configured, check HIBERNATE_PUBLISHER_APP_CLIENT_ID and HIBERNATE_PUBLISHER_APP_PRIVATE_KEY against https://github.com/organizations/hibernate/settings/apps/hibernate-publisher and review the token step's error before retrying."
 
-      - name: Configure publishing SSH
-        if: (steps.credentials.outputs.RELEASE_DOCS_SSH_KEY != '' || steps.credentials.outputs.RELEASE_SOURCEFORGE_SSH_KEY != '')
+      # Keep the docs key and its agent confined to the upload, before Central staging.
+      - name: Upload release documentation
+        if: fromJSON(steps.config.outputs.projects)[0].docs-upload && !inputs.dry-run
         env:
+          PROJECT: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
           DOCS_KEY: ${{ steps.credentials.outputs.RELEASE_DOCS_SSH_KEY }}
-          SOURCEFORGE_KEY: ${{ steps.credentials.outputs.RELEASE_SOURCEFORGE_SSH_KEY }}
           SSH_CONFIG: ${{ vars.RELEASE_SSH_CONFIG }}
           KNOWN_HOSTS: ${{ vars.RELEASE_SSH_KNOWN_HOSTS }}
         run: |
@@ -223,10 +222,10 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           printf '%s\n' "$SSH_CONFIG" > ~/.ssh/config
           eval "$(ssh-agent -s)"
-          echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
-          echo "SSH_AGENT_PID=$SSH_AGENT_PID" >> "$GITHUB_ENV"
-          if [[ -n "$DOCS_KEY" ]]; then ssh-add - <<< "$DOCS_KEY"; fi
-          if [[ -n "$SOURCEFORGE_KEY" ]]; then ssh-add - <<< "$SOURCEFORGE_KEY"; fi
+          trap 'ssh-agent -k >/dev/null' EXIT
+          ssh-add - <<< "$DOCS_KEY"
+          unset DOCS_KEY
+          "$SCRIPTS/upload-documentation.sh" "$PROJECT" "$RELEASE" "$(cut -d. -f1,2 <<< "$RELEASE")"
 
       - name: Publish release and stage Maven Central artifacts
         id: publication
@@ -271,11 +270,6 @@ jobs:
             read -r central_id < "$central_id_file"
             echo "central-deployment-id=${central_id:?Missing Maven Central deployment ID}" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Stop release SSH agent
-        if: always() && env.SSH_AGENT_PID != ''
-        run: |
-          ssh-agent -k >/dev/null
 
   publish-plugin:
     needs: [publish]
