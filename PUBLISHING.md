@@ -9,9 +9,10 @@ and select the target in GitHub’s **Branch** dropdown. Choose **Release** or *
 The handler currently accepts dry runs only for releases. You need Maintain or Admin on the project. Supply an explicit release
 version unless you want to infer a patch release on its matching `x.y` branch.
 
-The project run waits up to five minutes for a direct link to the publishing run in
-`hibernate/.github`. If the link is still pending, use the request ID and
-Deployments link in the project run summary to find it later.
+The project run waits up to five minutes for the publishing handler to acknowledge the request.
+Its summary links to the handler, where you can follow publishing to completion. If the handler reports
+a failure during that wait, the project run also fails. If the wait expires, the project run fails
+with “Publishing handoff unconfirmed”. The handler can still start later, so check the linked deployment before retrying.
 
 See the [examples](#examples) for concrete branch and version choices.
 

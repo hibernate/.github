@@ -122,3 +122,26 @@ output projects | jq -e '.[0]["group-id"] == "org.hibernate"' >/dev/null
 BRANCH=wip/legacy VERSION=6.6.0-SNAPSHOT REPO=hibernate/hibernate-orm run_step
 output projects | jq -e '.[0]["group-id"] == "org.hibernate.orm"' >/dev/null
 REPO=hibernate/unknown reject 'unknown project'
+
+# Exercise the real status filter, shortening the five-minute timeout for the queued case.
+(
+  script=$(step publish-project request-publishing 'Confirm publishing handoff')
+  gh() { jq -r "$4" <<< "$STATUSES"; }
+  timeout() { shift; command timeout 1s "$@"; }
+  export -f gh timeout
+  export DEPLOYMENT_ID=42 STATUSES
+  url=https://github.com/hibernate/.github/actions/runs/123
+  for state in in_progress success failure error; do
+    STATUSES=$(jq -nc --arg state "$state" --arg url "$url" '[{creator:{login:"github-actions[bot]"},state:$state,log_url:$url}]')
+    : > "$GITHUB_STEP_SUMMARY"
+    case "$state" in
+      in_progress|success) run_step ;;
+      failure|error) reject "$state" ;;
+    esac
+    grep -Fq "$url" "$GITHUB_STEP_SUMMARY"
+  done
+  STATUSES=$(jq -c '.[0].creator.login="hibernate-publishing-requester[bot]" | .[0].state="queued"' <<< "$STATUSES")
+  : > "$GITHUB_STEP_SUMMARY"
+  reject 'unacknowledged deployment'
+  grep -q 'Publishing handoff unconfirmed' "$GITHUB_STEP_SUMMARY"
+)

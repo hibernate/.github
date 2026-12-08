@@ -339,7 +339,7 @@ jobs:
             "$DEPLOYMENT_ID" "$GITHUB_REPOSITORY" "$(jq -rn --arg repo "$GITHUB_REPOSITORY" '$repo | @uri')" >> "$GITHUB_STEP_SUMMARY"
       # The uploaded artifact is available while this job runs. Wait briefly
       # for intake to post its link, then leave progress tracking to that run.
-      - name: Look up the publishing run
+      - name: Confirm publishing handoff
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
@@ -349,15 +349,26 @@ jobs:
           timeout 5m bash -e <<'POLL' || result=$?
           statuses="repos/hibernate/.github/deployments/$DEPLOYMENT_ID/statuses"
           while true; do
-            if url=$(gh api "$statuses" --jq '
+            if status=$(gh api "$statuses" --jq '
               first(.[] | select(.creator.login == "github-actions[bot]")
-                | .log_url | strings
-                | select(test("^https://github[.]com/hibernate/[.]github/actions/runs/[0-9]+(/attempts/[0-9]+)?$"))) // empty
-            ') && [[ -n "$url" ]]; then
-              printf '[View publishing run](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
-              break
+                | select((.log_url // "") | test("^https://github[.]com/hibernate/[.]github/actions/runs/[0-9]+(/attempts/[0-9]+)?$"))
+                | [.state, .log_url] | @tsv) // empty
+            ') && [[ -n "$status" ]]; then
+              read -r state url <<< "$status"
+              case "$state" in
+                in_progress|success)
+                  printf 'Publishing handoff confirmed. [View publishing run](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+                  exit 0 ;;
+                failure|error)
+                  printf 'Publishing failed. [View publishing run](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+                  exit 1 ;;
+              esac
             fi
             sleep 5
           done
           POLL
-          [[ $result == 0 || $result == 124 ]]
+          if [[ $result == 124 ]]; then
+            # A delayed handler may still start. Leave the deployment queued.
+            echo 'Publishing handoff unconfirmed after five minutes. Check the linked deployment before retrying.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$result"
