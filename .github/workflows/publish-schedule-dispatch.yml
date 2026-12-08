@@ -91,6 +91,8 @@ jobs:
           while IFS= read -r settings; do
             [[ -n "$settings" ]] || continue
             project=$(jq -r '.repository | ltrimstr("hibernate/")' <<< "$settings")
+            # GraphQL binds $owner, $repo and $endCursor from the API arguments and pagination.
+            # shellcheck disable=SC2016
             gh api graphql --paginate -f owner=hibernate -f repo="$project" -f query='
               query($owner:String!, $repo:String!, $endCursor:String) {
                 repository(owner:$owner,name:$repo) { refs(refPrefix:"refs/heads/",first:100,after:$endCursor) {

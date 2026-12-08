@@ -54,7 +54,7 @@ jobs:
     steps:
       # Plugin validation policy comes from shared configuration on the trusted runner.
       - id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9a6a1acc3601368cef3b0dc635d4555c80906003
+        uses: hibernate/.github/actions/resolve-publishing-config@6cb3fc3686a419e0dff9b629f1e92119f9ee6da8
         with:
           repository: hibernate/${{ inputs.project }}
           branch: ${{ inputs.branch }}
@@ -72,6 +72,7 @@ jobs:
       base: ${{ inputs.sha }}
       release: ${{ fromJSON(inputs.prepared).release }}
       commits-artifact-id: ${{ fromJSON(inputs.prepared).commits-artifact-id }}
+      tag-strip-final: ${{ fromJSON(needs.policy.outputs.config).tag-strip-final }}
       validate-only: true
     secrets:
       OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
@@ -83,6 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       central-deployment-id: ${{ steps.publication.outputs.central-deployment-id }}
+      tag-strip-final: ${{ fromJSON(steps.config.outputs.projects)[0].tag-strip-final }}
       group-id: ${{ fromJSON(steps.config.outputs.projects)[0].group-id }}
       gradle-plugin-portal: ${{ fromJSON(steps.config.outputs.projects)[0].gradle-plugin-portal }}
       java-version: ${{ fromJSON(steps.config.outputs.projects)[0].java-version }}
@@ -112,7 +114,7 @@ jobs:
       # so credentialed follow-ups take their settings directly from hibernate/.github main.
       - name: Resolve publishing configuration
         id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9a6a1acc3601368cef3b0dc635d4555c80906003
+        uses: hibernate/.github/actions/resolve-publishing-config@6cb3fc3686a419e0dff9b629f1e92119f9ee6da8
         with:
           repository: hibernate/${{ inputs.project }}
           branch: ${{ inputs.branch }}
@@ -149,6 +151,8 @@ jobs:
         env:
           project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
           REPOSITORY: ${{ inputs.project }}
+          TAG_STRIP_FINAL: ${{ fromJSON(steps.config.outputs.projects)[0].tag-strip-final }}
+          MAVEN_CENTRAL: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central }}
           REQUESTED_RELEASE: ${{ inputs.version }}
         run: |
           if ! [[ "$DEVELOPMENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]]; then
@@ -224,6 +228,7 @@ jobs:
           RELEASE_GROUP_ID: ${{ fromJSON(steps.config.outputs.projects)[0].group-id }}
           MAVEN_CENTRAL: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central }}
           project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
+          TAG_STRIP_FINAL: ${{ fromJSON(steps.config.outputs.projects)[0].tag-strip-final }}
           HIGHLIGHTS: ${{ inputs.highlights }}
           JRELEASER_MAVENCENTRAL_USERNAME: ${{ steps.credentials.outputs.MAVEN_CENTRAL_USERNAME }}
           JRELEASER_MAVENCENTRAL_TOKEN: ${{ steps.credentials.outputs.MAVEN_CENTRAL_TOKEN }}
@@ -274,6 +279,7 @@ jobs:
       base: ${{ inputs.sha }}
       release: ${{ fromJSON(inputs.prepared).release }}
       commits-artifact-id: ${{ fromJSON(inputs.prepared).commits-artifact-id }}
+      tag-strip-final: ${{ needs.publish.outputs.tag-strip-final == 'true' }}
       validate-only: false
     secrets:
       OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
@@ -311,12 +317,11 @@ jobs:
       - name: Promote the staged artifacts
         env:
           CENTRAL_DEPLOYMENT_ID: ${{ needs.publish.outputs.central-deployment-id }}
-          PROJECT: ${{ needs.publish.outputs.release-scripts-project }}
           RELEASE: ${{ fromJSON(inputs.prepared).release }}
           RELEASE_GROUP_ID: ${{ needs.publish.outputs.group-id }}
           JRELEASER_MAVENCENTRAL_USERNAME: ${{ steps.credentials.outputs.MAVEN_CENTRAL_USERNAME }}
           JRELEASER_MAVENCENTRAL_TOKEN: ${{ steps.credentials.outputs.MAVEN_CENTRAL_TOKEN }}
-        run: ./promote-central.sh "$CENTRAL_DEPLOYMENT_ID" "$PROJECT" "$RELEASE"
+        run: ./promote-central.sh "$CENTRAL_DEPLOYMENT_ID" "$RELEASE"
 
   jira:
     needs: [publish, publish-plugin, promote-central]

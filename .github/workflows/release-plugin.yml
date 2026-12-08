@@ -25,6 +25,9 @@ on:
       release-scripts-project:
         description: Release scripts project resolved by the publish job
         type: string
+      tag-strip-final:
+        type: boolean
+        required: true
       validate-only:
         type: boolean
         required: true
@@ -89,12 +92,12 @@ jobs:
       - name: Select the exact prepared tag
         working-directory: project
         env:
-          PROJECT: ${{ fromJSON(steps.config.outputs.projects || '[]')[0].release-scripts-project || inputs.release-scripts-project }}
+          TAG_STRIP_FINAL: ${{ inputs.tag-strip-final }}
           RELEASE: ${{ inputs.release }}
           BASE: ${{ inputs.base }}
         run: |
           source ../scripts/utils.sh
-          tag=$(release_tag "$PROJECT" "$RELEASE")
+          tag=$(release_tag "$RELEASE")
           git check-ref-format "refs/tags/$tag"
           git fetch --no-tags ../incoming/commits.bundle "refs/tags/$tag:refs/prepared/plugin"
           git merge-base --is-ancestor "$BASE" refs/prepared/plugin
