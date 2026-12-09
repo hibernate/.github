@@ -309,10 +309,10 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           jq --arg repository "$GITHUB_REPOSITORY" --arg run "$GITHUB_RUN_ID" '
-            {ref:"main", task:"publishing-request", environment:$repository, auto_merge:false,
+            {ref:"main", task:"publishing-request", environment:(($repository | split("/")[1]) + " - " + (.operation | ascii_downcase)), auto_merge:false,
              required_contexts:[], production_environment:false, transient_environment:true,
              payload:{repository:$repository, run_id:$run, operation:(.operation + (if .dry_run then " dry run" else "" end))}}' request.json |
-            gh api repos/hibernate/.github/deployments --input - --jq '"id=\(.id)"' >> "$GITHUB_OUTPUT"
+            gh api repos/hibernate/.github/deployments --input - --jq '"id=\(.id)\nenvironment=\(.environment)"' >> "$GITHUB_OUTPUT"
       # Bind the exact inputs to a GitHub-hosted artifact of the source run.
       # Possession of the deployment App key alone cannot create this artifact.
       - name: Record request inputs
@@ -331,12 +331,13 @@ jobs:
       - name: Queue publishing in hibernate/.github
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          DEPLOYMENT_ENVIRONMENT: ${{ steps.deployment.outputs.environment }}
           DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
         run: |
           gh api "repos/hibernate/.github/deployments/$DEPLOYMENT_ID/statuses" \
             -f state=queued -F auto_inactive=false --silent
           printf 'Publishing request %s queued. Find its status in [deployments for %s](https://github.com/hibernate/.github/deployments/%s).\n' \
-            "$DEPLOYMENT_ID" "$GITHUB_REPOSITORY" "$(jq -rn --arg repo "$GITHUB_REPOSITORY" '$repo | @uri')" >> "$GITHUB_STEP_SUMMARY"
+            "$DEPLOYMENT_ID" "$DEPLOYMENT_ENVIRONMENT" "$(jq -rn --arg name "$DEPLOYMENT_ENVIRONMENT" '$name | @uri')" >> "$GITHUB_STEP_SUMMARY"
       # The uploaded artifact is available while this job runs. Wait briefly
       # for intake to post its link, then leave progress tracking to that run.
       - name: Confirm publishing handoff

@@ -145,3 +145,31 @@ REPO=hibernate/unknown reject 'unknown project'
   reject 'unacknowledged deployment'
   grep -q 'Publishing handoff unconfirmed' "$GITHUB_STEP_SUMMARY"
 )
+
+(
+  export GITHUB_EVENT_PATH="$work/event" GITHUB_REPOSITORY GITHUB_RUN_ID=9 DEPLOYMENT_ID=42 DEPLOYMENT_ENVIRONMENT
+  gh() {
+    if [[ "$2" == */statuses ]]; then return 0; fi
+    jq '. + {id:42}' >deployment.json
+    jq -r "${!#}" deployment.json
+  }
+  export -f gh
+  for op in Release Snapshot Website 'Release dry run'; do
+    GITHUB_REPOSITORY=hibernate/hibernate-orm
+    if [[ $op == Website ]]; then GITHUB_REPOSITORY=hibernate/hibernate.org; fi
+    operation=${op%% *}
+    jq -n --arg op "$operation" --argjson dry "$([[ $op == *' dry run' ]] && echo true || echo false)" \
+      '{operation:$op, dry_run:$dry}' >request.json
+    script=$(step publish-project request-publishing deployment)
+    run_step
+    DEPLOYMENT_ENVIRONMENT=$(output environment)
+    [[ $DEPLOYMENT_ENVIRONMENT == "${GITHUB_REPOSITORY#*/} - ${operation,,}" ]]
+    jq '{deployment:.}' deployment.json >"$GITHUB_EVENT_PATH"
+    script=$(step publish-request-handler verify-request source)
+    run_step
+    [[ $(output project) == "${GITHUB_REPOSITORY#*/}" ]]
+    script=$(step publish-project request-publishing 'Queue publishing in hibernate/.github')
+    run_step
+    grep -Fq "/deployments/${DEPLOYMENT_ENVIRONMENT// /%20})" "$GITHUB_STEP_SUMMARY"
+  done
+)
