@@ -32,7 +32,7 @@ on:
         type: boolean
         required: true
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN:
+      CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN:
         required: true
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
         uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
         with:
           repository: ${{ inputs.project }}
-          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          credential: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       # Pre-release validation runs before publish can supply its trusted settings.
       - name: Resolve publishing configuration
@@ -106,7 +106,7 @@ jobs:
         id: portal
         uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
         env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           KEY: op://Publishing/GRADLE_PORTAL_PUBLISHING_KEY/username
           PASSWORD: op://Publishing/GRADLE_PORTAL_PUBLISHING_KEY/credential
       - name: Run the Plugin Portal task

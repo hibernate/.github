@@ -1,0 +1,56 @@
+name: Load CI credentials
+description: Retrieve the credentials needed by a CI build, report or preview job.
+inputs:
+  service-account-token:
+    description: CI credential service account token
+    required: true
+  credential:
+    description: Whitespace-separated credential names (develocity, develocity-pr, sonar, surge-preview)
+    required: true
+outputs:
+  develocity-access-key:
+    description: Develocity hostname and key for Gradle or Maven
+    value: ${{ steps.load.outputs.KEY && format('{0}={1}', steps.load.outputs.HOST, steps.load.outputs.KEY) || steps.load.outputs.PR_KEY && format('{0}={1}', steps.load.outputs.PR_HOST, steps.load.outputs.PR_KEY) || '' }}
+  develocity-pr-access-key:
+    description: Develocity hostname and key for PR scan publication
+    value: ${{ steps.load.outputs.PR_KEY && format('{0}={1}', steps.load.outputs.PR_HOST, steps.load.outputs.PR_KEY) || '' }}
+  sonar-token:
+    description: Sonar analysis token
+    value: ${{ steps.load.outputs.SONAR }}
+  surge-preview-token:
+    description: Surge docs preview token
+    value: ${{ steps.load.outputs.SURGE }}
+runs:
+  using: composite
+  steps:
+    - id: requested
+      shell: bash
+      env:
+        CREDENTIAL_NAMES: ${{ inputs.credential }}
+      run: |
+        set -f
+        names=()
+        for name in $CREDENTIAL_NAMES; do
+          case "$name" in
+            develocity|develocity-pr|sonar|surge-preview) names+=("$name") ;;
+            *) echo 'Unknown CI credential name' >&2; exit 1 ;;
+          esac
+        done
+        if (( ${#names[@]} == 0 )); then
+          echo 'Specify at least one CI credential' >&2
+          exit 1
+        fi
+        echo "names= ${names[*]} " >> "$GITHUB_OUTPUT"
+    # Same-repository PRs can receive secrets. Skip every PR build and allow
+    # pushes and manual runs on forks without a configured token.
+    - id: load
+      if: github.event_name != 'pull_request' && (!github.event.repository.fork || inputs.service-account-token != '')
+      uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+      env:
+        OP_SERVICE_ACCOUNT_TOKEN: ${{ inputs.service-account-token }}
+        HOST: ${{ contains(steps.requested.outputs.names, ' develocity ') && 'op://CI/DEVELOCITY_ACCESS_KEY/hostname' || '' }}
+        KEY: ${{ contains(steps.requested.outputs.names, ' develocity ') && 'op://CI/DEVELOCITY_ACCESS_KEY/credential' || '' }}
+        PR_HOST: ${{ contains(steps.requested.outputs.names, ' develocity-pr ') && 'op://CI/DEVELOCITY_PR_ACCESS_KEY/hostname' || '' }}
+        PR_KEY: ${{ contains(steps.requested.outputs.names, ' develocity-pr ') && 'op://CI/DEVELOCITY_PR_ACCESS_KEY/credential' || '' }}
+        SONAR: ${{ contains(steps.requested.outputs.names, ' sonar ') && 'op://CI/SONAR_TOKEN/credential' || '' }}
+        SURGE: ${{ contains(steps.requested.outputs.names, ' surge-preview ') && 'op://CI/SURGE_PREVIEW_TOKEN/credential' || '' }}

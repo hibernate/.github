@@ -51,7 +51,7 @@ jobs:
         uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
         with:
           repository: ${{ steps.source.outputs.project }}
-          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          credential: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - name: Read the project publishing request
         id: proof
@@ -150,7 +150,7 @@ jobs:
       dry-run: ${{ fromJSON(needs.verify-request.outputs.request).dry_run }}
       highlights: ${{ fromJSON(needs.verify-request.outputs.request).highlights }}
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+      CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
 
   snapshot:
     needs: verify-request
@@ -164,7 +164,7 @@ jobs:
       project: ${{ needs.verify-request.outputs.project }}
       branch: ${{ fromJSON(needs.verify-request.outputs.request).branch }}
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+      CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
 
   website:
     needs: verify-request
@@ -179,7 +179,7 @@ jobs:
       branch: ${{ fromJSON(needs.verify-request.outputs.request).branch }}
       sha: ${{ fromJSON(needs.verify-request.outputs.request).sha }}
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+      CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
 
   report:
     needs: [verify-request, release, snapshot, website]

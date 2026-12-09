@@ -222,7 +222,7 @@ The Hibernate organization uses two GitHub Apps for publishing.
 | App | Installation and permissions | Configuration |
 | --- | --- | --- |
 | [Hibernate Publishing Requester](https://github.com/organizations/hibernate/settings/apps/hibernate-publishing-requester/installations) | `hibernate/.github` only. **Deployments: write**. | The organization Actions variable `HIBERNATE_PUBLISHING_REQUESTER_APP_CLIENT_ID` and secret `HIBERNATE_PUBLISHING_REQUESTER_APP_PRIVATE_KEY` are available to **All repositories**. |
-| [Hibernate Publisher](https://github.com/organizations/hibernate/settings/apps/hibernate-publisher) | Participating project repositories. **Actions: write**, **Contents: write**, and **Issues: write**. | The 1Password Publishing vault holds `HIBERNATE_PUBLISHER_APP_PRIVATE_KEY`. The `hibernate/.github` repository has the `OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN` secret and the `HIBERNATE_PUBLISHER_APP_CLIENT_ID` variable. |
+| [Hibernate Publisher](https://github.com/organizations/hibernate/settings/apps/hibernate-publisher) | Participating project repositories. **Actions: write**, **Contents: write**, and **Issues: write**. | The 1Password Publishing vault holds `HIBERNATE_PUBLISHER_APP_PRIVATE_KEY`. The `hibernate/.github` repository has the `CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN` secret and the `HIBERNATE_PUBLISHER_APP_CLIENT_ID` variable. |
 
 Hibernate Publishing Requester has no webhook subscriptions.
 

@@ -28,7 +28,7 @@ on:
         type: string
         required: true
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN:
+      CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN:
         required: true
 
 permissions:
@@ -75,7 +75,7 @@ jobs:
       tag-strip-final: ${{ fromJSON(needs.policy.outputs.config).tag-strip-final }}
       validate-only: true
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+      CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
 
   publish:
     needs: [policy, validate-plugin]
@@ -108,7 +108,7 @@ jobs:
         uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
         with:
           repository: ${{ inputs.project }}
-          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          credential: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       # prepare runs project build code. Resolve policy again on this clean runner
       # so credentialed follow-ups take their settings directly from hibernate/.github main.
@@ -172,7 +172,7 @@ jobs:
         id: credentials
         uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
         env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
           MAVEN_CENTRAL_USERNAME: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central == true && 'op://Publishing/MAVEN_CENTRAL_TOKEN/username' || '' }}
           MAVEN_CENTRAL_TOKEN: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central == true && 'op://Publishing/MAVEN_CENTRAL_TOKEN/credential' || '' }}
@@ -282,7 +282,7 @@ jobs:
       tag-strip-final: ${{ needs.publish.outputs.tag-strip-final == 'true' }}
       validate-only: false
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+      CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
 
   # Optional release jobs can be skipped. Block upstream failures and require
   # publication to have run before promoting artifacts or updating metadata.
@@ -300,7 +300,7 @@ jobs:
         uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
         with:
           repository: ${{ inputs.project }}
-          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          credential: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -311,7 +311,7 @@ jobs:
         id: credentials
         uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
         env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           MAVEN_CENTRAL_USERNAME: op://Publishing/MAVEN_CENTRAL_TOKEN/username
           MAVEN_CENTRAL_TOKEN: op://Publishing/MAVEN_CENTRAL_TOKEN/credential
       - name: Promote the staged artifacts
@@ -341,7 +341,7 @@ jobs:
         uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
         with:
           repository: ${{ inputs.project }}
-          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          credential: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -354,7 +354,7 @@ jobs:
         if: ${{ !inputs.dry-run }}
         uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
         env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           JIRA_WEBHOOK_SECRET: op://Publishing/JIRA_RELEASE_WEBHOOK_SECRET/credential
       # Dry runs exercise the configured Jira integration even for projects that update Jira only on a schedule.
       - name: Release on Jira
@@ -381,7 +381,7 @@ jobs:
         uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
         with:
           repository: ${{ inputs.project }}
-          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          credential: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -405,7 +405,7 @@ jobs:
         id: credentials
         uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
         env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.CREDENTIALS_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           HIBERNATE_PUBLISHER_APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
       - name: Create website publisher token
         if: ${{ !inputs.dry-run }}
