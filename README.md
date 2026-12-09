@@ -6,6 +6,25 @@ GitHub-related files for the Hibernate organization.
 
 See the [publishing guide](PUBLISHING.md) for release, snapshot, and website publishing.
 
+## CI runner selection
+
+Use repository custom properties to share CI runner assignments across Hibernate projects.
+GitHub can read the base repository’s custom properties when scheduling a cross-fork pull
+request, including jobs in reusable workflows.
+
+In the [organization’s custom properties settings](https://github.com/organizations/hibernate/settings/custom-properties),
+define a string property for the workload and set its organization default to a runner label.
+For example, projects testing against Spanner can share `RUNNER_DB_SPANNER` with the default
+`runs-on/fleet=linux-standard/env=commonhaus`. Repositories inherit that value automatically.
+
+In a test matrix, give each entry a `runner-property` field naming the property for its
+workload. This job uses the configured runner and falls back to `ubuntu-latest` when the
+property is unset.
+
+```yaml
+runs-on: ${{ github.event.repository.custom_properties[matrix.runner-property] || 'ubuntu-latest' }}
+```
+
 ## Shared workflows and actions
 
 ### Reusable workflows
