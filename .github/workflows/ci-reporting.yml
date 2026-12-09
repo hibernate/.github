@@ -12,7 +12,7 @@ on:
         required: false
       SURGE_PREVIEW_TOKEN:
         required: false
-      OP_CI_SERVICE_ACCOUNT_TOKEN:
+      CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN:
         required: false
 
 concurrency:
@@ -23,7 +23,7 @@ defaults:
     shell: bash
 
 env:
-  HAS_CI_TOKEN: ${{ secrets.OP_CI_SERVICE_ACCOUNT_TOKEN != '' }}
+  HAS_CI_TOKEN: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN != '' }}
   DEVELOCITY_JAVA_VERSION: '21'
   DEVELOCITY_GRADLE_VERSION: '9.8.2'
   DEVELOCITY_MAVEN_VERSION: '3.9.9'
@@ -220,19 +220,18 @@ jobs:
         with:
           gradle-version: ${{ env.DEVELOCITY_GRADLE_VERSION }}
 
-      - name: Load DEVELOCITY_ACCESS_KEY_PR from 1Password
+      - name: Load develocity-pr credential
         id: credentials
         if: env.HAS_CI_TOKEN == 'true' && steps.download.outcome == 'success'
-        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_CI_SERVICE_ACCOUNT_TOKEN }}
-          HOSTNAME_FOR_DEVELOCITY: op://CI/DEVELOCITY_PR_ACCESS_KEY/hostname
-          DEVELOCITY_KEY: op://CI/DEVELOCITY_PR_ACCESS_KEY/credential
+        uses: hibernate/.github/actions/load-ci-credentials@5c871f7534d4e1fb175b931cde638b91fe7776f6
+        with:
+          credential: develocity-pr
+          service-account-token: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN }}
       - name: Publish build scans (Gradle)
         id: publish-gradle
         if: steps.download.outcome == 'success' && needs.setup.outputs.build-system == 'gradle'
         env:
-          DEVELOCITY_ACCESS_KEY: ${{ steps.credentials.outputs.DEVELOCITY_KEY && format('{0}={1}', steps.credentials.outputs.HOSTNAME_FOR_DEVELOCITY, steps.credentials.outputs.DEVELOCITY_KEY) || secrets.DEVELOCITY_ACCESS_KEY_PR }}
+          DEVELOCITY_ACCESS_KEY: ${{ steps.credentials.outputs.develocity-access-key || secrets.DEVELOCITY_ACCESS_KEY_PR }}
         run: |
           shopt -s nullglob
 
@@ -344,7 +343,7 @@ jobs:
         id: publish-maven
         if: steps.download.outcome == 'success' && needs.setup.outputs.build-system == 'maven'
         env:
-          DEVELOCITY_ACCESS_KEY: ${{ steps.credentials.outputs.DEVELOCITY_KEY && format('{0}={1}', steps.credentials.outputs.HOSTNAME_FOR_DEVELOCITY, steps.credentials.outputs.DEVELOCITY_KEY) || secrets.DEVELOCITY_ACCESS_KEY_PR }}
+          DEVELOCITY_ACCESS_KEY: ${{ steps.credentials.outputs.develocity-access-key || secrets.DEVELOCITY_ACCESS_KEY_PR }}
         run: |
           shopt -s nullglob
 
@@ -560,19 +559,19 @@ jobs:
           unzip -o "$HOME/.sonar/sonar-scanner.zip" -d "$HOME/.sonar/"
           mv "$HOME/.sonar/sonar-scanner-$SONAR_SCANNER_VERSION"/* "$HOME/.sonar/"
 
-      - name: Load SONAR_TOKEN from 1Password
+      - name: Load sonar credential
         id: credentials
         if: env.HAS_CI_TOKEN == 'true' && steps.checkout-pr.outputs.skip != 'true' && (needs.setup.outputs.is-pull-request == 'true' || steps.download-coverage.outcome == 'success')
-        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_CI_SERVICE_ACCOUNT_TOKEN }}
-          SONAR_TOKEN: op://CI/SONAR_TOKEN/credential
+        uses: hibernate/.github/actions/load-ci-credentials@5c871f7534d4e1fb175b931cde638b91fe7776f6
+        with:
+          credential: sonar
+          service-account-token: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN }}
       - name: Sonar Analysis
         if: steps.checkout-pr.outputs.skip != 'true' && (needs.setup.outputs.is-pull-request == 'true' || steps.download-coverage.outcome == 'success')
         id: analyze
         env:
           SONAR_SCANNER_JAVA_OPTS: "-Xmx8g"
-          SONAR_TOKEN: ${{ steps.credentials.outputs.SONAR_TOKEN || secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.credentials.outputs.sonar-token || secrets.SONAR_TOKEN }}
           REPO_FULL_NAME: ${{ github.event.workflow_run.repository.full_name }}
           SONAR_PROJECT_KEY: ${{ needs.setup.outputs.sonar-project-key }}
           IS_PULL_REQUEST: ${{ needs.setup.outputs.is-pull-request }}
@@ -637,19 +636,19 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
         continue-on-error: true
 
-      - name: Load SURGE_PREVIEW_TOKEN from 1Password
+      - name: Load surge-preview credential
         id: credentials
         if: env.HAS_CI_TOKEN == 'true' && steps.download.outcome == 'success'
-        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_CI_SERVICE_ACCOUNT_TOKEN }}
-          SURGE_PREVIEW_TOKEN: op://CI/SURGE_PREVIEW_TOKEN/credential
+        uses: hibernate/.github/actions/load-ci-credentials@5c871f7534d4e1fb175b931cde638b91fe7776f6
+        with:
+          credential: surge-preview
+          service-account-token: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN }}
       - name: Deploy to Surge
         if: steps.download.outcome == 'success'
         id: deploy
         shell: bash
         env:
-          SURGE_TOKEN: ${{ steps.credentials.outputs.SURGE_PREVIEW_TOKEN || secrets.SURGE_PREVIEW_TOKEN }}
+          SURGE_TOKEN: ${{ steps.credentials.outputs.surge-preview-token || secrets.SURGE_PREVIEW_TOKEN }}
           DEPLOY_DOMAIN: "${{ github.event.repository.name }}-pr-${{ needs.setup.outputs.pr-number }}-preview.surge.sh"
         run: |
           if ! npx --ignore-scripts surge@0.57.1 ./docs-preview/ "https://${DEPLOY_DOMAIN}"; then
