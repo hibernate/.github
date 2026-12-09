@@ -20,10 +20,10 @@ outputs:
 runs:
   using: composite
   steps:
-    # Same-repository pull_request builds can receive secrets. Enforce the guard
-    # here as well as in callers so they cannot accidentally fetch credentials.
+    # Same-repository PRs can receive secrets. Skip every PR build and allow
+    # pushes and manual runs on forks without a configured token.
     - id: load
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && (!github.event.repository.fork || inputs.service-account-token != '')
       uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
       env:
         OP_SERVICE_ACCOUNT_TOKEN: ${{ inputs.service-account-token }}
