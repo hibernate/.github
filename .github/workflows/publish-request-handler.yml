@@ -66,6 +66,8 @@ jobs:
           jq -e --arg repo "$repo" '
             .repository.full_name == $repo and .head_repository.full_name == $repo
           ' <<< "$original" >/dev/null
+          printf '[Deployment #%s](%s/repos/%s/deployments/%s) · ' \
+            "$DEPLOYMENT_ID" "$GITHUB_API_URL" "$GITHUB_REPOSITORY" "$DEPLOYMENT_ID" >> "$GITHUB_STEP_SUMMARY"
           printf '[View requesting project run](%s/hibernate/%s/actions/runs/%s)\n' \
             "$GITHUB_SERVER_URL" "$PROJECT" "$SOURCE_RUN" >> "$GITHUB_STEP_SUMMARY"
           # Use the ref and SHA GitHub recorded when this run started. A branch can move
@@ -109,6 +111,13 @@ jobs:
             (.prepared | to_entries | map(select(.key | endswith("artifact-id")) | .value | select(. != "")) |
              all(.[]; tonumber as $id | $ids | index($id) != null))
           ' <<< "$request" >/dev/null
+          jq -r '
+            ("### " + .operation + (if .dry_run then " dry run" else "" end) + " for " + $ENV.PROJECT),
+            "",
+            (("Branch: " + .branch), ("Commit: " + .sha),
+            (select(.version != "") | "Version: " + .version),
+            (select(.highlights != "") | "Highlights: " + .highlights) | split("\n")[] | "    " + .)
+          ' <<< "$request" >> "$GITHUB_STEP_SUMMARY"
           echo "request=$request" >> "$GITHUB_OUTPUT"
       - name: Claim the deployment once
         env:
@@ -192,25 +201,44 @@ jobs:
         run: |
           statuses="repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            printf '### Publication result\n\n[Deployment #%s](%s/repos/%s/deployments/%s) · [Handler attempt %s](%s/attempts/%s)\n\n' \
+              "$DEPLOYMENT_ID" "$GITHUB_API_URL" "$GITHUB_REPOSITORY" "$DEPLOYMENT_ID" "$GITHUB_RUN_ATTEMPT" "$run_url" "$GITHUB_RUN_ATTEMPT"
+            printf -- '- Request verification: %s\n' "$REQUEST"
+            if [[ -n "$REQUEST_JSON" ]]; then
+              operation=$(jq -r '.operation' <<< "$REQUEST_JSON")
+              result_var=${operation^^}
+              label=$(jq -r '.operation + (if .dry_run then " dry run" else "" end)' <<< "$REQUEST_JSON")
+              printf -- '- %s for %s: %s\n' "$label" "$PROJECT" "${!result_var}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$REQUEST" == failure ]]; then
             # If a second queued event starts another run for this deployment,
             # leave the status alone when the first run already claimed it.
             if ! gh api --paginate "$statuses" | jq -se --arg url "$run_url" '
               flatten | all(.creator.login != "github-actions[bot]" or .state != "in_progress" or .log_url == $url)
             ' >/dev/null; then
+              echo "Skipped the deployment status update because an exclusive claim could not be confirmed." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
           state=failure
+          description="Publication failed"
           if [[ "$RELEASE" == success || "$SNAPSHOT" == success || "$WEBSITE" == success ]]; then
             state=success
+            description=$(jq -r --arg label "$label" --arg project "$PROJECT" '
+              [$label, (select(.operation == "Release") | .prepared.release),
+               "completed for", $project, "from", .branch, "(" + .sha[:12] + ")"]
+              | map(select(. != null and . != "")) | join(" ") | .[:140]
+            ' <<< "$REQUEST_JSON")
           fi
           site_url=()
           if [[ "$WEBSITE" == success ]]; then
             branch=$(jq -er .branch <<< "$REQUEST_JSON")
             host=$PROJECT
             if [[ "$branch" == staging ]]; then host="staging.$host"; fi
+            printf -- '- [Published website](https://%s)\n' "$host" >> "$GITHUB_STEP_SUMMARY"
             site_url=(-f "environment_url=https://$host")
           fi
-          gh api "$statuses" -f state="$state" -F auto_inactive=false \
+          gh api "$statuses" -f state="$state" -f description="$description" -F auto_inactive=false \
             -f log_url="$run_url/attempts/$GITHUB_RUN_ATTEMPT" "${site_url[@]}" --silent

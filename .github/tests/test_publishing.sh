@@ -38,12 +38,17 @@ gh() {
   esac
 }
 export -f gh
+export GITHUB_SERVER_URL=https://github.com GITHUB_API_URL=https://api.github.com GITHUB_REPOSITORY=hibernate/.github
 export PROJECT=hibernate-orm SOURCE_RUN=9 DEPLOYMENT_ID=42
 export RUN='{"repository":{"full_name":"hibernate/hibernate-orm"},"head_repository":{"full_name":"hibernate/hibernate-orm"},"head_branch":"release/7.4","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"workflow_dispatch"}'
 export REQUEST='{"deployment_id":"42","prepared":{"commits-artifact-id":"123"},"operation":"Release","dry_run":true,"version":"7.4.1.Final","highlights":"First line\nSecond line"}'
 run_step
 output request | jq -e --argjson expected "$REQUEST" --argjson run "$RUN" \
   '. == ($expected | del(.deployment_id) | . + {branch:$run.head_branch, sha:$run.head_sha})' >/dev/null
+for detail in 'Release dry run' 'release/7.4' '7.4.1.Final' '    Second line' \
+    'hibernate/hibernate-orm/actions/runs/9)' 'repos/hibernate/.github/deployments/42)'; do
+  grep -Fq "$detail" "$GITHUB_STEP_SUMMARY"
+done
 DEPLOYMENT_ID=43 reject 'deployment mismatch'
 RUN=$(jq '.head_repository.full_name="fork/hibernate-orm"' <<<"$RUN") reject 'fork'
 RUN=$(jq '.event="push"' <<<"$RUN") reject 'release on push'
@@ -58,6 +63,31 @@ run_step
 output request | jq -e '.operation == "Website"' >/dev/null
 RUN=$(jq '.event="pull_request"' <<<"$RUN") reject 'website on pull request'
 RUN=$(jq '.head_branch="topic"' <<<"$RUN") reject 'website from topic branch'
+
+(
+  export REQUEST_JSON
+  # Rejected requests above clear the output file. Recover the verified website fixture.
+  run_step
+  REQUEST_JSON=$(output request)
+  export REQUEST=success WEBSITE=success RELEASE=skipped SNAPSHOT=skipped
+  export GITHUB_RUN_ID=100 GITHUB_RUN_ATTEMPT=2
+  script=$(step publish-request-handler report 'Report publication result')
+  gh() { echo "$*" >> "$RUNNER_TEMP/status-calls"; }
+  export -f gh
+  : > "$GITHUB_STEP_SUMMARY"
+  run_step
+  grep -Fq 'Website for hibernate.org: success' "$GITHUB_STEP_SUMMARY"
+  grep -Fq '[Published website](https://staging.hibernate.org)' "$GITHUB_STEP_SUMMARY"
+  grep -Fq 'description=Website completed for hibernate.org from staging (aaaaaaaaaaaa)' "$RUNNER_TEMP/status-calls"
+  grep -Fq 'state=success' "$RUNNER_TEMP/status-calls"
+  : > "$GITHUB_STEP_SUMMARY"
+  WEBSITE=failure run_step
+  grep -Fq 'Website for hibernate.org: failure' "$GITHUB_STEP_SUMMARY"
+  ! grep -Fq '[Published website]' "$GITHUB_STEP_SUMMARY" || exit 1
+  REQUEST_JSON=$(jq '.operation="Release" | .dry_run=true | .prepared.release="7.4.1.Final"' <<< "$REQUEST_JSON")
+  WEBSITE=skipped RELEASE=success PROJECT=hibernate-orm run_step
+  grep -Fq 'description=Release dry run 7.4.1.Final completed for hibernate-orm' "$RUNNER_TEMP/status-calls"
+)
 
 script=$(step publish-schedule-dispatch discover schedule)
 for batch in releases tools-releases; do
