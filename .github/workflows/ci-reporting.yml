@@ -21,6 +21,8 @@ env:
   DEVELOCITY_GRADLE_VERSION: '9.8.2'
   DEVELOCITY_MAVEN_VERSION: '3.9.9'
   DEVELOCITY_MAVEN_SHA256: '4ec3f26fb1a692473aea0235c300bd20f0f9fe741947c82c1234cefd76ac3a3c'
+  # SonarQube Cloud's scanner engine requires Java 21+ when JRE provisioning is disabled.
+  SONAR_JAVA_VERSION: '21'
   SONAR_SCANNER_VERSION: '8.2.0.6438'
   SONAR_SCANNER_SHA256: '2f1f412ad4c36d23266371367e13214fea03add397fb789bbb3282fdc9fb1372'
 
@@ -490,6 +492,22 @@ jobs:
           ref: ${{ needs.setup.outputs.target-branch }}
           fetch-depth: 0
 
+      # Snapshot sonar-project.properties from target-branch outside the workspace
+      # before checking out untrusted PR code or downloading PR artifacts
+      - name: Capture trusted Sonar configuration
+        id: trusted-sonar-config
+        run: |
+          trusted_dir=$(mktemp -d "${RUNNER_TEMP}/sonar-config.XXXXXX")
+          trusted_settings="$trusted_dir/sonar-project.properties"
+          if [ -f sonar-project.properties ]; then
+            cp sonar-project.properties "$trusted_settings"
+          else
+            # Always create the file so -Dproject.settings overrides auto-discovery
+            # even when the target branch has no sonar-project.properties.
+            : > "$trusted_settings"
+          fi
+          echo "settings-file=$trusted_settings" >> "$GITHUB_OUTPUT"
+
       - name: Check out PR code
         id: checkout-pr
         if: needs.setup.outputs.is-pull-request == 'true'
@@ -502,7 +520,6 @@ jobs:
           # Fetch and check out the exact commit that was built, not the PR
           # branch tip which may have moved since the CI run started.
           if git fetch origin "$HEAD_SHA" && git checkout "$HEAD_SHA"; then
-            rm -rf gradlew* mvnw*
             exit 0
           fi
           # Checkout failed; check if the PR was merged/closed in the meantime
@@ -515,17 +532,28 @@ jobs:
           echo "::error title=Failure cause::Failed to check out PR #$PR_NUMBER at $HEAD_SHA (state: $PR_STATE)."
           exit 1
 
-      - name: Remove build wrappers (push)
-        if: needs.setup.outputs.is-pull-request == 'false'
-        run: rm -rf gradlew* mvnw*
+      # Remove build wrappers and every sonar-project.properties in the checked-out
+      # tree (including module subdirectories, which sonar-scanner still loads when
+      # sonar.modules is set) so untrusted PR files cannot influence scanner execution.
+      - name: Sanitize checked-out workspace
+        id: sanitize-workspace
+        if: steps.checkout-pr.outputs.skip != 'true'
+        run: |
+          rm -rf gradlew* mvnw*
+          find . -path './.git' -prune -o -name 'sonar-project.properties' -prune -exec rm -rf {} +
 
-      - name: Set up Java
+      # Pin Java 21 rather than the project's build JDK because maintenance branches
+      # may build on Java 11/17 while SonarCloud's scanner engine requires Java 21+
+      # when JRE auto-provisioning is disabled.
+      - name: Set up Java ${{ env.SONAR_JAVA_VERSION }}
         if: steps.checkout-pr.outputs.skip != 'true'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
-          java-version: ${{ needs.setup.outputs.java-version }}
+          java-version: ${{ env.SONAR_JAVA_VERSION }}
 
+      # Extract the untrusted build-results-data artifact outside the workspace so it
+      # cannot overwrite .git/, sonar-project.properties, or tracked source files.
       - name: Download coverage reports
         id: download-coverage
         if: steps.checkout-pr.outputs.skip != 'true'
@@ -535,9 +563,26 @@ jobs:
           github-token: ${{ github.token }}
           repository: ${{ github.event.workflow_run.repository.full_name }}
           run-id: ${{ github.event.workflow_run.id }}
-          path: .
+          path: ${{ runner.temp }}/sonar-build-results
           merge-multiple: 'true'
         continue-on-error: true
+
+      # Sanitize the extracted build-results-data artifact and checked-out workspace
+      # before merging into ., blocking .git overwrites, sonar-project.properties
+      # injection, and symlink escapes outside the workspace.
+      - name: Stage build results for Sonar
+        id: stage-build-results
+        if: steps.checkout-pr.outputs.skip != 'true' && steps.download-coverage.outcome == 'success'
+        env:
+          SONAR_RESULTS_DIR: ${{ runner.temp }}/sonar-build-results
+        run: |
+          [ -d "$SONAR_RESULTS_DIR" ] || exit 0
+          rm -rf "$SONAR_RESULTS_DIR"/gradlew* "$SONAR_RESULTS_DIR"/mvnw*
+          find "$SONAR_RESULTS_DIR" -name '.git' -prune -exec rm -rf {} +
+          find "$SONAR_RESULTS_DIR" -type l -delete
+          find "$SONAR_RESULTS_DIR" -name 'sonar-project.properties' -prune -exec rm -rf {} +
+          find . -path './.git' -prune -o -type l -exec rm -f {} +
+          cp -R -P --update=none "$SONAR_RESULTS_DIR"/. .
 
       - name: Install Sonar CLI ${{ env.SONAR_SCANNER_VERSION }}
         if: steps.checkout-pr.outputs.skip != 'true' && (needs.setup.outputs.is-pull-request == 'true' || steps.download-coverage.outcome == 'success')
@@ -565,6 +610,7 @@ jobs:
         env:
           SONAR_SCANNER_JAVA_OPTS: "-Xmx8g"
           SONAR_TOKEN: ${{ steps.credentials.outputs.sonar-token }}
+          TRUSTED_SONAR_SETTINGS: ${{ steps.trusted-sonar-config.outputs.settings-file }}
           REPO_FULL_NAME: ${{ github.event.workflow_run.repository.full_name }}
           SONAR_PROJECT_KEY: ${{ needs.setup.outputs.sonar-project-key }}
           IS_PULL_REQUEST: ${{ needs.setup.outputs.is-pull-request }}
@@ -575,6 +621,13 @@ jobs:
           SONAR_COVERAGE_REPORT: ${{ needs.setup.outputs.sonar-coverage-report }}
         run: |
           find . -name "*.exec" -type f
+
+          # Ensure no sonar-project.properties remains anywhere
+          # in the workspace before invoking sonar-scanner.
+          find . -path './.git' -prune -o -name 'sonar-project.properties' -prune -exec rm -rf {} +
+
+          # Resolve Node.js from standard system paths only, never from the workspace.
+          NODE_EXE=$(PATH=/usr/local/bin:/usr/bin:/bin command -v node || echo "/usr/bin/node")
 
           EXTRA_ARGS=()
           if [ "$IS_PULL_REQUEST" = "true" ]; then
@@ -588,17 +641,33 @@ jobs:
           else
             EXTRA_ARGS=("-Dsonar.branch.name=$HEAD_BRANCH")
           fi
+          if [ -n "$SONAR_JAVA_LIBRARIES" ]; then
+            EXTRA_ARGS+=("-Dsonar.java.libraries=$(pwd)/$SONAR_JAVA_LIBRARIES")
+          fi
+          if [ -n "$SONAR_COVERAGE_REPORT" ]; then
+            EXTRA_ARGS+=("-Dsonar.coverage.jacoco.xmlReportPaths=$(pwd)/$SONAR_COVERAGE_REPORT")
+          fi
 
+          # Load project settings exclusively from the target-branch snapshot and pin
+          # endpoint, proxy, and executable paths via CLI flags so untrusted PR inputs
+          # cannot redirect SONAR_TOKEN or execute arbitrary binaries.
           sonar_output=$("$HOME/.sonar/bin/sonar-scanner" "${EXTRA_ARGS[@]}" \
+            -Dproject.settings="$TRUSTED_SONAR_SETTINGS" \
             -Dsonar.host.url="https://sonarcloud.io" \
+            -Dsonar.scanner.apiBaseUrl="https://api.sonarcloud.io" \
+            -Dsonar.scanner.sonarcloudUrl="https://sonarcloud.io" \
+            -Dsonar.scanner.proxyHost="" \
+            -Dsonar.scanner.javaExePath="${JAVA_HOME%/}/bin/java" \
+            -Dsonar.scanner.skipJreProvisioning=true \
+            -Dsonar.scanner.javaOpts="$SONAR_SCANNER_JAVA_OPTS" \
+            -Dsonar.nodejs.executable="$NODE_EXE" \
             -Dsonar.ws.timeout=300 \
             -Dsonar.organization="hibernate" \
             -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
-            -Dsonar.java.libraries="$(pwd)/$SONAR_JAVA_LIBRARIES" \
-            -Dsonar.coverage.jacoco.xmlReportPaths="$(pwd)/$SONAR_COVERAGE_REPORT" \
             2>&1) && sonar_status=0 || sonar_status=$?
           echo "$sonar_output"
-          echo "sonar-url=$(echo "$sonar_output" | grep 'ANALYSIS SUCCESSFUL' | grep -oE 'https://\S+' | head -1)" >> "$GITHUB_OUTPUT"
+          sonar_url=$(echo "$sonar_output" | grep 'ANALYSIS SUCCESSFUL' | grep -oE 'https://\S+' | head -1 || true)
+          echo "sonar-url=$sonar_url" >> "$GITHUB_OUTPUT"
           if [ "$sonar_status" -ne 0 ]; then
             echo "::error title=Failure cause::Sonar analysis failed."
           fi
