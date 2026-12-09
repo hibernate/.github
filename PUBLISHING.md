@@ -6,8 +6,8 @@ A release dry run exercises the configured Jira and website updates. It prepares
 
 In the project’s **Actions → Publish release or snapshot** workflow, select **Run workflow**
 and select the target in GitHub’s **Branch** dropdown. Choose **Release** or **Snapshot**. Select **Dry run** for a rehearsal.
-The handler currently accepts dry runs only for releases. You need Maintain or Admin on the project. Supply an explicit release
-version unless you want to infer a patch release on its matching `x.y` branch.
+The handler currently accepts dry runs only for releases. You need Maintain or Admin on the project. Leave **Version** blank to infer a stable patch release when the project builds
+`x.y.1-SNAPSHOT` or higher on `main` or the matching `x.y` branch. Enter the release version explicitly in other cases.
 
 The project run waits up to five minutes for the publishing handler to acknowledge the request.
 Its summary links to the handler, where you can follow publishing to completion. If the handler reports
@@ -159,7 +159,7 @@ When starting either release batch manually, select **Dry run** to dispatch the 
 
 The Sunday release batch excludes Hibernate Tools. Tools runs on Tuesdays after the ORM dependency bump. Set `release.scheduled: true` under the branch
 in the [shared project configuration](project-config.yml)
-to opt in.
+to opt in. Scheduled releases use the same patch-version inference as manual releases.
 
 ### Nightly snapshots
 
@@ -293,7 +293,8 @@ The build on `main` declares `9.0.0-SNAPSHOT`. Select `main`, choose
 ### Release a patch from a series branch
 
 The `7.4` branch has `publish.yml` and builds `7.4.2-SNAPSHOT`. Select `7.4`
-and choose **Release**. Leave **Version** blank to infer `7.4.2.Final`.
+and choose **Release**. Leave **Version** blank to infer `7.4.2.Final`. The same applies
+if `main` builds `7.4.2-SNAPSHOT`.
 
 ### Release from wip/9.0
 
