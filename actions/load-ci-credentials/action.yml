@@ -1,0 +1,33 @@
+name: Load CI credentials
+description: Retrieve the credential needed by a CI build, report or preview job.
+inputs:
+  service-account-token:
+    description: CI credential service account token
+    required: true
+  credential:
+    description: One of develocity, develocity-pr, sonar or surge-preview
+    required: true
+outputs:
+  develocity-access-key:
+    description: Develocity hostname and key for Gradle or Maven
+    value: ${{ steps.load.outputs.KEY && format('{0}={1}', steps.load.outputs.HOST, steps.load.outputs.KEY) || '' }}
+  sonar-token:
+    description: Sonar analysis token
+    value: ${{ steps.load.outputs.SONAR }}
+  surge-preview-token:
+    description: Surge docs preview token
+    value: ${{ steps.load.outputs.SURGE }}
+runs:
+  using: composite
+  steps:
+    # Same-repository pull_request builds can receive secrets. Enforce the guard
+    # here as well as in callers so they cannot accidentally fetch credentials.
+    - id: load
+      if: github.event_name != 'pull_request'
+      uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+      env:
+        OP_SERVICE_ACCOUNT_TOKEN: ${{ inputs.service-account-token }}
+        HOST: ${{ inputs.credential == 'develocity' && 'op://CI/DEVELOCITY_ACCESS_KEY/hostname' || inputs.credential == 'develocity-pr' && 'op://CI/DEVELOCITY_PR_ACCESS_KEY/hostname' || '' }}
+        KEY: ${{ inputs.credential == 'develocity' && 'op://CI/DEVELOCITY_ACCESS_KEY/credential' || inputs.credential == 'develocity-pr' && 'op://CI/DEVELOCITY_PR_ACCESS_KEY/credential' || '' }}
+        SONAR: ${{ inputs.credential == 'sonar' && 'op://CI/SONAR_TOKEN/credential' || '' }}
+        SURGE: ${{ inputs.credential == 'surge-preview' && 'op://CI/SURGE_PREVIEW_TOKEN/credential' || '' }}
