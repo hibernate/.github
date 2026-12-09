@@ -78,11 +78,15 @@ RUN=$(jq '.head_branch="topic"' <<<"$RUN") reject 'website from topic branch'
   run_step
   grep -Fq 'Website for hibernate.org: success' "$GITHUB_STEP_SUMMARY"
   grep -Fq '[Published website](https://staging.hibernate.org)' "$GITHUB_STEP_SUMMARY"
+  grep -Fq 'description=Website completed for hibernate.org from staging (aaaaaaaaaaaa)' "$RUNNER_TEMP/status-calls"
   grep -Fq 'state=success' "$RUNNER_TEMP/status-calls"
   : > "$GITHUB_STEP_SUMMARY"
   WEBSITE=failure run_step
   grep -Fq 'Website for hibernate.org: failure' "$GITHUB_STEP_SUMMARY"
   ! grep -Fq '[Published website]' "$GITHUB_STEP_SUMMARY" || exit 1
+  REQUEST_JSON=$(jq '.operation="Release" | .dry_run=true | .prepared.release="7.4.1.Final"' <<< "$REQUEST_JSON")
+  WEBSITE=skipped RELEASE=success PROJECT=hibernate-orm run_step
+  grep -Fq 'description=Release dry run 7.4.1.Final completed for hibernate-orm' "$RUNNER_TEMP/status-calls"
 )
 
 script=$(step publish-schedule-dispatch discover schedule)

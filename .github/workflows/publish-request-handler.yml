@@ -223,8 +223,14 @@ jobs:
             fi
           fi
           state=failure
+          description="Publication failed"
           if [[ "$RELEASE" == success || "$SNAPSHOT" == success || "$WEBSITE" == success ]]; then
             state=success
+            description=$(jq -r --arg label "$label" --arg project "$PROJECT" '
+              [$label, (select(.operation == "Release") | .prepared.release),
+               "completed for", $project, "from", .branch, "(" + .sha[:12] + ")"]
+              | map(select(. != null and . != "")) | join(" ") | .[:140]
+            ' <<< "$REQUEST_JSON")
           fi
           site_url=()
           if [[ "$WEBSITE" == success ]]; then
@@ -234,5 +240,5 @@ jobs:
             printf -- '- [Published website](https://%s)\n' "$host" >> "$GITHUB_STEP_SUMMARY"
             site_url=(-f "environment_url=https://$host")
           fi
-          gh api "$statuses" -f state="$state" -F auto_inactive=false \
+          gh api "$statuses" -f state="$state" -f description="$description" -F auto_inactive=false \
             -f log_url="$run_url/attempts/$GITHUB_RUN_ATTEMPT" "${site_url[@]}" --silent
