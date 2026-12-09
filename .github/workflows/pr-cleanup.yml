@@ -5,10 +5,18 @@ name: PR cleanup
 
 on:
   workflow_call:
+    secrets:
+      SURGE_PREVIEW_TOKEN:
+        required: false
+      OP_CI_SERVICE_ACCOUNT_TOKEN:
+        required: false
 
 defaults:
   run:
     shell: bash
+
+env:
+  HAS_CI_TOKEN: ${{ secrets.OP_CI_SERVICE_ACCOUNT_TOKEN != '' }}
 
 permissions: { }
 
@@ -34,10 +42,17 @@ jobs:
     permissions:
       pull-requests: write
     steps:
+      - name: Load SURGE_PREVIEW_TOKEN from 1Password
+        id: credentials
+        if: env.HAS_CI_TOKEN == 'true'
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_CI_SERVICE_ACCOUNT_TOKEN }}
+          SURGE_PREVIEW_TOKEN: op://CI/SURGE_PREVIEW_TOKEN/credential
       - name: Teardown Surge preview
         shell: bash
         env:
-          SURGE_TOKEN: ${{ secrets.SURGE_PREVIEW_TOKEN }}
+          SURGE_TOKEN: ${{ steps.credentials.outputs.SURGE_PREVIEW_TOKEN || secrets.SURGE_PREVIEW_TOKEN }}
           DEPLOY_DOMAIN: "${{ github.event.repository.name }}-pr-${{ github.event.pull_request.number }}-preview.surge.sh"
         run: |
           npx --ignore-scripts surge@0.31.1 teardown "https://${DEPLOY_DOMAIN}"
