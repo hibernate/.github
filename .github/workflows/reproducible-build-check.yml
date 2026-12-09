@@ -6,6 +6,10 @@ name: Reproducible build check
 on:
   workflow_call:
     inputs:
+      max-commit-age-days:
+        description: 'Only check branches with a tip commit younger than this many days'
+        type: number
+        default: 14
       branch:
         description: 'Branch to check out and resolve configuration for (required for schedule triggers that always run on the default branch)'
         type: string
@@ -48,11 +52,12 @@ jobs:
           ref: ${{ steps.branch.outputs.branch }}
           persist-credentials: false
 
-      - name: Check if branch has new commits in the past 14 days
+      - name: Check target branch activity
         if: ${{ steps.config.outputs.reproducibility-check == 'true' }}
         id: updated
+        env:
+          MAX_DAYS: ${{ inputs.max-commit-age-days }}
         run: |
-          MAX_DAYS=14
           THRESHOLD_SECONDS=$(( MAX_DAYS * 86400 ))
           
           # Get timestamp of the latest commit on the current branch (Unix epoch)
@@ -62,7 +67,7 @@ jobs:
           AGE_SECONDS=$(( CURRENT_TIME - LAST_COMMIT_TIME ))
           AGE_DAYS=$(( AGE_SECONDS / 86400 ))
           
-          if [ "$AGE_SECONDS" -gt "$THRESHOLD_SECONDS" ]; then
+          if [ "$AGE_SECONDS" -ge "$THRESHOLD_SECONDS" ]; then
             echo "::warning:: Branch is stale! The last commit was $AGE_DAYS days ago (max allowed: $MAX_DAYS days)."
             echo "active=false" >> "$GITHUB_OUTPUT"
           else
