@@ -223,7 +223,7 @@ jobs:
       - name: Load develocity-pr credential
         id: credentials
         if: env.HAS_CI_TOKEN == 'true' && steps.download.outcome == 'success'
-        uses: hibernate/.github/actions/load-ci-credentials@9270e9a82e2c7b62fd0318d5931962bd05fb8613
+        uses: hibernate/.github/actions/load-ci-credentials@932c3edd9834c9d0571ce24df3fcf2fa809a060d
         with:
           credential: develocity-pr
           service-account-token: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN }}
@@ -231,7 +231,7 @@ jobs:
         id: publish-gradle
         if: steps.download.outcome == 'success' && needs.setup.outputs.build-system == 'gradle'
         env:
-          DEVELOCITY_ACCESS_KEY: ${{ steps.credentials.outputs.develocity-access-key || secrets.DEVELOCITY_ACCESS_KEY_PR }}
+          DEVELOCITY_ACCESS_KEY: ${{ steps.credentials.outputs.develocity-pr-access-key || secrets.DEVELOCITY_ACCESS_KEY_PR }}
         run: |
           shopt -s nullglob
 
@@ -343,7 +343,7 @@ jobs:
         id: publish-maven
         if: steps.download.outcome == 'success' && needs.setup.outputs.build-system == 'maven'
         env:
-          DEVELOCITY_ACCESS_KEY: ${{ steps.credentials.outputs.develocity-access-key || secrets.DEVELOCITY_ACCESS_KEY_PR }}
+          DEVELOCITY_ACCESS_KEY: ${{ steps.credentials.outputs.develocity-pr-access-key || secrets.DEVELOCITY_ACCESS_KEY_PR }}
         run: |
           shopt -s nullglob
 
@@ -562,7 +562,7 @@ jobs:
       - name: Load sonar credential
         id: credentials
         if: env.HAS_CI_TOKEN == 'true' && steps.checkout-pr.outputs.skip != 'true' && (needs.setup.outputs.is-pull-request == 'true' || steps.download-coverage.outcome == 'success')
-        uses: hibernate/.github/actions/load-ci-credentials@9270e9a82e2c7b62fd0318d5931962bd05fb8613
+        uses: hibernate/.github/actions/load-ci-credentials@932c3edd9834c9d0571ce24df3fcf2fa809a060d
         with:
           credential: sonar
           service-account-token: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN }}
@@ -639,7 +639,7 @@ jobs:
       - name: Load surge-preview credential
         id: credentials
         if: env.HAS_CI_TOKEN == 'true' && steps.download.outcome == 'success'
-        uses: hibernate/.github/actions/load-ci-credentials@9270e9a82e2c7b62fd0318d5931962bd05fb8613
+        uses: hibernate/.github/actions/load-ci-credentials@932c3edd9834c9d0571ce24df3fcf2fa809a060d
         with:
           credential: surge-preview
           service-account-token: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN }}
