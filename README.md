@@ -8,22 +8,18 @@ See the [publishing guide](PUBLISHING.md) for release, snapshot, and website pub
 
 ## CI runner selection
 
-Hibernate ORM uses repository custom properties to select runners for regular CI. In a
-cross-fork pull request, a repository Actions variable resolved to an empty string during
-runner selection. The base repository's custom property was available even inside a
-reusable workflow. [Variable probe](https://github.com/yrodiere-agent/hibernate-orm/actions/runs/48325966496)
-and [custom property probe](https://github.com/hibernate/hibernate-orm/actions/runs/48329561883).
+Use repository custom properties to share CI runner assignments across Hibernate projects.
+GitHub can read the base repository’s custom properties when scheduling a cross-fork pull
+request, including jobs in reusable workflows.
 
-In the [Hibernate organization’s custom properties settings](https://github.com/organizations/hibernate/settings/custom-properties),
-create or edit a string property and set its **organization default** to the runner label,
-for example `ubuntu-latest` or `runs-on/fleet=linux-standard/env=commonhaus`. Repositories
-inherit the default, so the current setup requires no per-repository values.
+In the [organization’s custom properties settings](https://github.com/organizations/hibernate/settings/custom-properties),
+define a string property for the workload and set its organization default to a runner label.
+For example, projects testing against Spanner can share `RUNNER_DB_SPANNER` with the default
+`runs-on/fleet=linux-standard/env=commonhaus`. Repositories inherit that value automatically.
 
-ORM uses `RUNNER_INITIAL` for compilation, `RUNNER_CHECKS` for checks and documentation,
-`RUNNER_JDK` for JDK builds, `RUNNER_TCK` for the TCKs, and `RUNNER_DB_*` for database
-tests. For example, the Spanner matrix entry sets `runner-property` to `RUNNER_DB_SPANNER`.
-Read the property directly in the job’s `runs-on` expression so GitHub can select the runner
-before any steps start:
+In a test matrix, give each entry a `runner-property` field naming the property for its
+workload. This job uses the configured runner and falls back to `ubuntu-latest` when the
+property is unset.
 
 ```yaml
 runs-on: ${{ github.event.repository.custom_properties[matrix.runner-property] || 'ubuntu-latest' }}
