@@ -23,7 +23,6 @@ jobs:
       github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' &&
       github.run_attempt == 1 && github.event.deployment.ref == 'main' &&
       github.event.deployment.task == 'publishing-request' &&
-      github.event.deployment.environment == github.event.deployment.payload.repository &&
       github.event.deployment_status.state == 'queued'
     runs-on: ubuntu-slim
     permissions:
@@ -37,10 +36,14 @@ jobs:
       - name: Identify the source run
         id: source
         run: |
+          # Accept the repository-only name from launchers already running during rollout.
           jq -er '
-            .deployment.payload | select(
+            .deployment as $deployment | .deployment.payload | select(
               (.repository | test("^hibernate/([a-z0-9]+(-[a-z0-9]+)*|hibernate[.]org|in[.]relation[.]to)$")) and
-              (.repository != "hibernate/.github") and (.run_id | test("^[0-9]+$"))
+              (.repository != "hibernate/.github") and
+              ($deployment.environment == .repository or
+               $deployment.environment == ((.repository | split("/")[1]) + " - " + (.operation | sub(" dry run$"; "") | ascii_downcase))) and
+              (.run_id | test("^[0-9]+$"))
             ) | "project=\(.repository | split("/")[1])\nrun=\(.run_id)"
           ' "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
       - name: Authorize the original requester

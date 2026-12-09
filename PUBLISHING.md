@@ -105,7 +105,7 @@ block-beta
     class ProjectTitle,SharedTitle title
 ```
 
-Each deployment uses the full source repository name as its environment (for example, `hibernate/hibernate-orm`), so releases and snapshots for that project share a history. The publishing run summary links back to the requesting project run.
+Deployment histories are grouped by project and operation, for example `hibernate-orm - release`, `hibernate-orm - snapshot`, and `hibernate.org - website`. Release dry runs appear in the release history. The publishing run summary links back to the requesting project run.
 
 Preparation runs with read-only repository access in the project workflow. The shared publisher downloads the prepared files by ID from that specific project run. The requester App key is used only in a fresh job after preparation. Maven projects need access to the shared `RELEASE_MAVEN_SETTINGS` variable for preparation.
 
