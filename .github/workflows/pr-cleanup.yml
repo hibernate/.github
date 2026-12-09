@@ -45,7 +45,7 @@ jobs:
       - name: Load surge-preview credential
         id: credentials
         if: env.HAS_CI_TOKEN == 'true'
-        uses: hibernate/.github/actions/load-ci-credentials@5c871f7534d4e1fb175b931cde638b91fe7776f6
+        uses: hibernate/.github/actions/load-ci-credentials@9270e9a82e2c7b62fd0318d5931962bd05fb8613
         with:
           credential: surge-preview
           service-account-token: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN }}
