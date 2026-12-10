@@ -35,6 +35,8 @@ jobs:
         shell: bash
         working-directory: project
     env:
+      RELEASE_AUTHOR_NAME: 'hibernate-publisher[bot]'
+      RELEASE_AUTHOR_EMAIL: '363910665+hibernate-publisher[bot]@users.noreply.github.com'
       BRANCH: ${{ github.ref_name }}
       # The shared intake independently authenticates the scheduler before publishing.
       SCHEDULED: ${{ github.actor == 'hibernate-publisher[bot]' }}
