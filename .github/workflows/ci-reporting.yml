@@ -801,15 +801,26 @@ jobs:
   report-check:
     name: Create CI report check
     needs: [setup, publish-build-scans, publish-sonar, deploy-docs-preview]
-    if: always() && needs.setup.result == 'success' && needs.setup.outputs.check-run-id != ''
+    # The Actions summary is available even if the Checks API could not create a check.
+    if: always() && needs.setup.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       checks: write
+      pull-requests: read
     steps:
-      - name: Update check run with report summary
+      - name: Write CI report summary
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CHECK_RUN_ID: ${{ needs.setup.outputs.check-run-id }}
+          CI_EVENT: ${{ github.event.workflow_run.event }}
+          # Fork PR commits belong to the head repository. The PR and CI run
+          # belong to the target repository, which also covers a missing fork.
+          SOURCE_REPO_URL: ${{ github.server_url }}/${{ github.event.workflow_run.head_repository.full_name || github.event.workflow_run.repository.full_name }}
+          TARGET_REPO_URL: ${{ github.server_url }}/${{ github.event.workflow_run.repository.full_name }}
+          HEAD_SHA: ${{ needs.setup.outputs.head-sha-full }}
+          HEAD_BRANCH: ${{ needs.setup.outputs.head-branch }}
+          TARGET_BRANCH: ${{ needs.setup.outputs.target-branch }}
+          PR_NUMBER: ${{ needs.setup.outputs.pr-number }}
           BUILD_SCANS_RESULT: ${{ needs.publish-build-scans.result }}
           BUILD_SCANS_PUBLISHED: ${{ needs.publish-build-scans.outputs.published }}
           BUILD_SCANS_FAILED: ${{ needs.publish-build-scans.outputs.failed }}
@@ -823,7 +834,33 @@ jobs:
         with:
           script: |
             const features = [];
-            let summary = '';
+            // Use the upstream CI run's resolved head, since this run is on the
+            // default branch and the PR's current head may have moved.
+            const { CI_EVENT, SOURCE_REPO_URL, TARGET_REPO_URL, HEAD_SHA, HEAD_BRANCH, TARGET_BRANCH, PR_NUMBER } = process.env;
+            const markdownText = value => value.replace(/\s+/g, ' ').trim()
+              .replace(/[!-/:-@\[-`{-~]/g, '\\$&');
+            let summary = '### CI source\n\n';
+            summary += `- Event: ${markdownText(CI_EVENT)}\n`;
+            summary += `- Commit: [\`${HEAD_SHA}\`](${SOURCE_REPO_URL}/commit/${HEAD_SHA})\n`;
+            if (PR_NUMBER) {
+              let title = '';
+              try {
+                const { data } = await github.rest.pulls.get({
+                  ...context.repo,
+                  pull_number: Number(PR_NUMBER),
+                });
+                title = markdownText(data.title);
+              } catch {
+                core.warning(`Could not load the title for PR #${PR_NUMBER}.`);
+              }
+              summary += `- Pull request: [#${PR_NUMBER}](${TARGET_REPO_URL}/pull/${PR_NUMBER})`;
+              summary += title ? ` · ${title}\n` : '\n';
+              summary += `- Head branch: ${markdownText(HEAD_BRANCH)}\n`;
+              summary += `- Base branch: ${markdownText(TARGET_BRANCH)}\n`;
+            } else if (HEAD_BRANCH) {
+              summary += `- Branch: ${markdownText(HEAD_BRANCH)}\n`;
+            }
+            summary += '\n';
 
             // Develocity Build Scans
             if (process.env.BUILD_SCANS_RESULT !== 'skipped') {
@@ -891,6 +928,11 @@ jobs:
               ? `Reported: ${features.join(', ')}`
               : 'No reports configured';
 
+            await core.summary.addRaw(summary).write();
+            if (!process.env.CHECK_RUN_ID) {
+              return;
+            }
+
             await github.rest.checks.update({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -899,6 +941,6 @@ jobs:
               conclusion,
               output: {
                 title,
-                summary: summary || 'No CI reports were generated.',
+                summary,
               },
             });
