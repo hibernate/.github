@@ -184,7 +184,7 @@ jobs:
           MAVEN_CENTRAL_TOKEN: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central == true && 'op://Publishing/MAVEN_CENTRAL_TOKEN/credential' || '' }}
           RELEASE_GPG_PRIVATE_KEY: op://Publishing/RELEASE_GPG_PRIVATE_KEY/add more/text
           RELEASE_GPG_PASSPHRASE: op://Publishing/RELEASE_GPG_PRIVATE_KEY/password
-          RELEASE_DOCS_SSH_KEY: ${{ fromJSON(steps.config.outputs.projects)[0].docs-upload == true && 'op://Publishing/DOCS_SSH_KEY/private key?ssh-format=openssh' || '' }}
+          WEBSITE_DEPLOY_SSH_KEY: ${{ fromJSON(steps.config.outputs.projects)[0].docs-upload == true && 'op://Publishing/WEBSITE_DEPLOY_SSH_KEY/private key' || '' }}
 
       # The App can be granted a branch-rule bypass for release pushes. Limit each token
       # to the repository being released, even when the installation covers multiple projects.
@@ -212,7 +212,7 @@ jobs:
         if: fromJSON(steps.config.outputs.projects)[0].docs-upload && !inputs.dry-run
         env:
           PROJECT: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
-          DOCS_KEY: ${{ steps.credentials.outputs.RELEASE_DOCS_SSH_KEY }}
+          DOCS_KEY: ${{ steps.credentials.outputs.WEBSITE_DEPLOY_SSH_KEY }}
           SSH_CONFIG: ${{ vars.RELEASE_SSH_CONFIG }}
           KNOWN_HOSTS: ${{ vars.RELEASE_SSH_KNOWN_HOSTS }}
         run: |

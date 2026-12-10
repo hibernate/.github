@@ -208,7 +208,8 @@ Add both site repositories to the Hibernate Publisher installation so it can
 read their source runs and request artifacts. Their launchers use the
 organization-wide Hibernate Publishing Requester key. The upload job reads
 the website SSH key from the **Publishing** vault in 1Password, item
-`WEBSITE_DEPLOY_SSH_KEY`, field `private key`. The website repositories
+`WEBSITE_DEPLOY_SSH_KEY`, field `private key`. Release documentation uploads use
+the same key because the sites and documentation share an SSH host. The website repositories
 only need the request credential.
 
 The **Refresh website members** workflow checks organization membership every
