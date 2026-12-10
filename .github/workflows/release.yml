@@ -45,6 +45,12 @@ defaults:
   run:
     shell: bash
 
+env:
+  GIT_AUTHOR_NAME: &publisher-name 'hibernate-publisher[bot]'
+  GIT_AUTHOR_EMAIL: &publisher-email '363910665+hibernate-publisher[bot]@users.noreply.github.com'
+  GIT_COMMITTER_NAME: *publisher-name
+  GIT_COMMITTER_EMAIL: *publisher-email
+
 jobs:
   policy:
     if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.event_name == 'deployment_status'
