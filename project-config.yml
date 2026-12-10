@@ -93,7 +93,7 @@ hibernate/hibernate-validator:
         '5': org.hibernate
       snapshots: true
       docs-upload: true
-      jira: scheduled
+      jira: always
       website: true
   branches:
     '9.2':
@@ -141,7 +141,7 @@ hibernate/hibernate-search:
         '5': org.hibernate
       snapshots: true
       docs-upload: true
-      jira: scheduled
+      jira: always
       website: true
   branches:
     '8.4':
@@ -294,7 +294,7 @@ hibernate/hibernate-tools:
       group-id-by-major:
         '5': org.hibernate
       snapshots: true
-      jira: scheduled
+      jira: always
       gradle-plugin-portal: true
   branches:
     '7.2':
