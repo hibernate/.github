@@ -137,6 +137,34 @@ JReleaser reads its primary Maven group ID from `settings.release.group-id` in
 group. This setting describes the project. The deployers upload the whole staged Maven
 repository, including relocation POMs under their original coordinates.
 
+### Jira release automation
+
+After Maven Central promotion, manual and scheduled releases of ORM (`HHH`), Search
+(`HSEARCH`), Validator (`HV`), NoSQL (`HNSQL`) and Tools (`HBX`) call the Jira
+automation rule **Release webhook (called by script)**. A dry run skips the webhook.
+The [release script](https://github.com/hibernate/hibernate-release-scripts/blob/main/jira-release.sh)
+sends the project key, release version and next development version using the project's Jira naming convention.
+
+The rule marks the version released. For a stable release it first creates the next version.
+For an Alpha, Beta or CR it skips version creation, so the next version must already exist
+if issues need moving. For stable Tools releases it also creates an issue to update the ORM
+dependency to the next version, assigns it to that version and transitions it to **Release pending**.
+
+Review the issues assigned to the release before starting it. The rule processes each issue
+with the released fix version according to its status:
+
+| Issue state | Jira action |
+| --- | --- |
+| Resolved or Release pending | Close as Fixed. |
+| Closed as Fixed | Leave unchanged. |
+| Closed with another resolution | Transition through Awaiting contribution, close again with the original resolution, and remove the released fix version. |
+| Any other status | Replace the released fix version with the next version. |
+
+When onboarding a Jira project, add its project branch to the Jira rule and its version mapping
+to the release script before setting `settings.release.jira: always` in [project-config.yml](project-config.yml).
+The issue-processing steps run even for keys without a version-release branch. Commons Annotations
+(`HCANN`) stays disabled until the rule handles its versions.
+
 ## Scheduled publishing
 
 The dispatcher runs on its regular schedule. Maintainers can also select a batch manually
