@@ -24,6 +24,7 @@ class MergeSnapshotMetadata {
         Path staging = Path.of(args[0]).toRealPath();
         URI repository = URI.create(args[1]);
         String version = args[2];
+        Duration requestTimeout = Duration.ofSeconds(Long.getLong("snapshot.metadata.timeoutSeconds", 30L));
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build();
         try (var files = Files.walk(staging)) {
             for (Path file : files.filter(p -> p.endsWith("maven-metadata.xml")).toList()) {
@@ -32,8 +33,8 @@ class MergeSnapshotMetadata {
                     continue;
                 }
                 URI url = repository.resolve(staging.toUri().relativize(file.toUri()));
-                var request = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(30)).GET().build();
-                var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                var request = HttpRequest.newBuilder(url).timeout(requestTimeout).GET().build();
+                var response = fetchMetadata(client, request);
                 if (response.statusCode() == 404) {
                     continue; // First publication of this artifact.
                 }
@@ -70,4 +71,31 @@ class MergeSnapshotMetadata {
             }
         }
     }
+
+    private static HttpResponse<byte[]> fetchMetadata(HttpClient client, HttpRequest request)
+            throws IOException, InterruptedException {
+        // Retry the read for this coordinate only. Treating a failed read as a first
+        // publication would drop previously published versions from Maven metadata.
+        for (int attempt = 1; ; attempt++) {
+            IOException failure;
+            try {
+                var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                int status = response.statusCode();
+                if (status != 408 && status != 429 && (status < 500 || status > 599)) {
+                    return response;
+                }
+                failure = new IOException("HTTP " + status);
+            } catch (IOException e) {
+                failure = e;
+            }
+            String message = "Cannot read " + request.uri() + " (attempt " + attempt + "/3): " + failure;
+            if (attempt == 3) {
+                throw new IOException(message, failure);
+            }
+            var delay = request.timeout().orElseThrow().multipliedBy(attempt);
+            System.err.println(message + "; retrying in " + delay.toSeconds() + " seconds");
+            Thread.sleep(delay.toMillis());
+        }
+    }
+
 }
