@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Red Hat Inc. and Hibernate Authors
+# Sweep configured projects every four hours and retire previews for closed PRs.
 
 name: PR cleanup
 
@@ -11,9 +12,6 @@ on:
 defaults:
   run:
     shell: bash
-
-env:
-  HAS_CI_TOKEN: ${{ secrets.CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN != '' }}
 
 permissions: { }
 
@@ -34,12 +32,18 @@ jobs:
       - name: Read configured cleanup repositories
         id: config
         run: |
-          repositories=$(yq -o=json actions/resolve-ci-config/config.yml | jq -r '
-            keys | map(select(test("\\Ahibernate/[A-Za-z0-9._-]+\\z")) | ltrimstr("hibernate/") | ascii_downcase)
+          # Include branch-only opt-ins without granting PR write access to publishing-only projects.
+          repositories=$(yq -o=json project-config.yml | jq -r '
+            to_entries
+            | map(select(.key | test("\\Ahibernate/[A-Za-z0-9._-]+\\z"))
+                | select(.value | any(((.settings // {}) * (.default // {})), .branches[]?;
+                    (.["docs-preview"] | tostring) == "true"))
+                | .key | ltrimstr("hibernate/") | ascii_downcase)
             | join(",")
           ')
           echo "repositories=$repositories" >> "$GITHUB_OUTPUT"
 
+      # An empty repository list would grant access to the entire installation.
       - name: Create installation token for PR lookups and comments
         id: app-token
         if: steps.config.outputs.repositories != ''
@@ -51,9 +55,9 @@ jobs:
           repositories: ${{ steps.config.outputs.repositories }}
           permission-pull-requests: write
 
-      - name: Load surge-preview credential
+      - name: Load Surge preview credential
         id: credentials
-        if: env.HAS_CI_TOKEN == 'true'
+        if: steps.config.outputs.repositories != ''
         uses: hibernate/.github/actions/load-ci-credentials@932c3edd9834c9d0571ce24df3fcf2fa809a060d
         with:
           credential: surge-preview
@@ -66,14 +70,14 @@ jobs:
           SURGE_TOKEN: ${{ steps.credentials.outputs.surge-preview-token || secrets.SURGE_PREVIEW_TOKEN }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          : "${SURGE_TOKEN:?Set SURGE_PREVIEW_TOKEN for hibernate/.github}"
+          : "${SURGE_TOKEN:?Missing Surge preview credential}"
           curl_opts=(--fail --silent --show-error --max-time 30)
           projects=$(curl "${curl_opts[@]}" --user "token:$SURGE_TOKEN" https://surge.surge.sh/list)
 
           # Validate whole hostnames before converting API data to shell input.
           domains=$(jq -r '
             map(.domain | ascii_downcase
-                | select(test("\\A[a-z0-9-]+-pr-[1-9][0-9]*-preview\\.surge\\.sh\\z")))
+                | select(test("\\A[a-z0-9.-]+-pr-[1-9][0-9]*-preview\\.surge\\.sh\\z")))
             | unique[]
           ' <<< "$projects")
 

@@ -13,8 +13,8 @@ Three reusable pieces, all managed from this repository:
    completes. Downloads the artifact and deploys to Surge. Posts a PR comment with
    the preview link.
 3. **`pr-cleanup.yml` workflow** — runs every four hours in `hibernate/.github`.
-   It lists active Surge domains, checks the corresponding PRs in configured
-   repositories, and removes previews for closed PRs even if previews have since been disabled.
+   It lists active Surge domains and removes closed PR previews for repositories
+   that enable previews by default or on at least one branch.
    After successful teardown, it replaces the bot's preview links with a removal notice.
 
 Feature flags and per-repo settings live in `project-config.yml`
@@ -22,11 +22,11 @@ in this repository. Adding or removing features requires no changes in project r
 
 ## Prerequisites
 
-- A `SURGE_PREVIEW_TOKEN` org-level secret with a valid [Surge](https://surge.sh) token.
-  Give `hibernate/.github` access to the secret so the scheduled workflow can list
-  and remove previews. Project repositories need access to publish previews.
+- Give reporting and cleanup access to `CREDENTIALS_CI_SERVICE_ACCOUNT_TOKEN`
+  to load the `surge-preview` credential. Cleanup also supports the existing
+  `SURGE_PREVIEW_TOKEN` secret when the service account is unconfigured.
 - To authenticate PR lookups and enable comment updates, install a Hibernate-owned GitHub App on
-  the Hibernate repositories listed in `actions/resolve-ci-config/config.yml`.
+  the Hibernate repositories that enable `docs-preview` in `project-config.yml`.
   Grant the app the **Pull requests**
   repository permission at **Read and write**. In the Actions settings for
   `hibernate/.github`, save the app ID as the variable `PR_CLEANUP_APP_ID`
