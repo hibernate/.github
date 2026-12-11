@@ -202,6 +202,9 @@ REPO=hibernate/unknown reject 'unknown project'
     script=$(step publish-request-handler verify-request source)
     run_step
     [[ $(output project) == "${GITHUB_REPOSITORY#*/}" ]]
+    script=$(step publish-request-handler verify-request 'Write publishing request metadata')
+    run_step
+    jq -e --arg repo "$GITHUB_REPOSITORY" '. == {repository: $repo}' "$RUNNER_TEMP/publishing-request.json" >/dev/null
     script=$(step publish-project request-publishing 'Queue publishing in hibernate/.github')
     run_step
     grep -Fq "/deployments/${DEPLOYMENT_ENVIRONMENT// /%20})" "$GITHUB_STEP_SUMMARY"

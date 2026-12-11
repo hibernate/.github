@@ -46,6 +46,18 @@ jobs:
               (.run_id | test("^[0-9]+$"))
             ) | "project=\(.repository | split("/")[1])\nrun=\(.run_id)"
           ' "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
+      # workflow_run subscribers cannot see the deployment payload. Record only its project
+      # before later steps can fail. Notification metadata must not block publication.
+      - name: Write publishing request metadata
+        continue-on-error: true
+        run: jq '.deployment.payload | {repository}' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/publishing-request.json"
+      - name: Attach publishing request metadata
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publishing-request-metadata
+          path: ${{ runner.temp }}/publishing-request.json
+          if-no-files-found: error
       - name: Authorize the original requester
         id: authorization
         uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
