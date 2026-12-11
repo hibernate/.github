@@ -146,7 +146,7 @@ export BRANCH=main MERGE_CONFIG="$root/actions/merge-project-config.yq" FIXTURE=
 REPO=all run_step
 output projects | jq -e '
   [.[] | select(.["jira-release"] == "always") | .["release-scripts-project"]] | sort ==
-  ["nosql", "orm", "search", "tools", "validator"]
+  ["hcann", "nosql", "orm", "search", "tools", "validator"]
 ' >/dev/null
 orm=$(output projects | jq 'map(select(.repository == "hibernate/hibernate-orm"))')
 REPO=hibernate/hibernate-orm run_step

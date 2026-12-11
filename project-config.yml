@@ -344,6 +344,7 @@ hibernate/hibernate-commons-annotations:
       schedule-snapshots: false
       schedule-releases: false
       scripts-project: hcann
+      jira: always
       group-id: org.hibernate.common
 
 hibernate/hibernate-develocity-maven-extension:
