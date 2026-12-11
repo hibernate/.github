@@ -140,7 +140,7 @@ repository, including relocation POMs under their original coordinates.
 ### Jira release automation
 
 After Maven Central promotion, manual and scheduled releases of ORM (`HHH`), Search
-(`HSEARCH`), Validator (`HV`), NoSQL (`HNSQL`) and Tools (`HBX`) call the Jira
+(`HSEARCH`), Validator (`HV`), NoSQL (`HNSQL`), Tools (`HBX`) and Commons Annotations (`HCANN`) call the Jira
 automation rule **Release webhook (called by script)**. A dry run skips the webhook.
 The [release script](https://github.com/hibernate/hibernate-release-scripts/blob/main/jira-release.sh)
 sends the project key, release version and next development version using the project's Jira naming convention.
@@ -162,8 +162,7 @@ with the released fix version according to its status:
 
 When onboarding a Jira project, add its project branch to the Jira rule and its version mapping
 to the release script before setting `settings.release.jira: always` in [project-config.yml](project-config.yml).
-The issue-processing steps run even for keys without a version-release branch. Commons Annotations
-(`HCANN`) stays disabled until the rule handles its versions.
+The issue-processing steps run even for keys without a version-release branch.
 
 ## Scheduled publishing
 
