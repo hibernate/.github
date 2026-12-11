@@ -20,9 +20,10 @@ See the [publishing guide](PUBLISHING.md) for release, snapshot, and website pub
 | --- | --- |
 | [actionlint](.github/workflows/actionlint.yml) | Lints GitHub Actions workflows when a pull request changes them. |
 | [ci-reporting](.github/workflows/ci-reporting.yml) | Processes completed CI runs, publishes configured build scans and Sonar analysis, and deploys documentation previews. |
-| [pr-cleanup](.github/workflows/pr-cleanup.yml) | Removes a closed pull request’s documentation preview and updates its preview comment. |
 | [publish-project](.github/workflows/publish-project.yml) | See [PUBLISHING.md](PUBLISHING.md). |
 | [reproducible-build-check](.github/workflows/reproducible-build-check.yml) | Builds the same revision twice and compares the artifacts for reproducibility. |
+
+The [scheduled PR cleanup workflow](.github/workflows/pr-cleanup.yml) removes closed PR previews and updates their comments.
 
 ### Shared actions
 

@@ -14,6 +14,15 @@ inputs:
   pr-number:
     description: 'Pull request number'
     required: true
+  repository:
+    description: 'Target repository (owner/name). Defaults to the current repository.'
+    required: false
+  comment-author:
+    description: 'Only match comments by this GitHub login. Defaults to matching any author.'
+    required: false
+  token:
+    description: 'GitHub token for the target repository. Defaults to the workflow token.'
+    required: false
   update-only:
     description: 'If true, only update an existing comment; skip silently if none found'
     required: false
@@ -25,32 +34,11 @@ runs:
     - name: Upsert PR comment
       shell: bash
       env:
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ inputs.token || github.token }}
         MARKER: ${{ inputs.marker }}
         CONTENT: ${{ inputs.content }}
-        REPO_FULL_NAME: ${{ github.event.repository.full_name }}
+        REPOSITORY: ${{ inputs.repository || github.repository }}
+        COMMENT_AUTHOR: ${{ inputs.comment-author }}
         PR_NUMBER: ${{ inputs.pr-number }}
         UPDATE_ONLY: ${{ inputs.update-only }}
-      run: |
-        BODY=$(printf '%s\n%s' "$MARKER" "$CONTENT")
-
-        ESCAPED_MARKER=$(echo "$MARKER" | sed 's/["\]/\\&/g')
-        COMMENT_ID=""
-        if ! COMMENTS_RESPONSE=$(gh api "repos/${REPO_FULL_NAME}/issues/${PR_NUMBER}/comments" --paginate 2>&1); then
-          echo "::warning::Failed to list comments: ${COMMENTS_RESPONSE}"
-        else
-          COMMENT_ID=$(echo "$COMMENTS_RESPONSE" \
-            | jq -r ".[] | select(.body | startswith(\"${ESCAPED_MARKER}\")) | .id" | head -1 || true)
-        fi
-
-        if [ -n "$COMMENT_ID" ]; then
-          gh api "repos/${REPO_FULL_NAME}/issues/comments/${COMMENT_ID}" \
-            -X PATCH -f body="$BODY"
-          echo "::notice::Updated existing comment (marker: ${MARKER})"
-        elif [ "$UPDATE_ONLY" = "true" ]; then
-          echo "::notice::No matching comment found, skipping (update-only mode)"
-        else
-          gh api "repos/${REPO_FULL_NAME}/issues/${PR_NUMBER}/comments" \
-            -f body="$BODY"
-          echo "::notice::Created new comment (marker: ${MARKER})"
-        fi
+      run: bash "$GITHUB_ACTION_PATH/upsert.sh" "$REPOSITORY" "$PR_NUMBER"
