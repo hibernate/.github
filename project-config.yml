@@ -292,7 +292,7 @@ hibernate/hibernate-tools:
     build-system: maven
     java-version: '25'
     release:
-      schedule-snapshots: true
+      schedule-snapshots: false
       schedule-releases: false
       scripts-project: tools
       group-id: org.hibernate.tool
