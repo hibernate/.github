@@ -52,10 +52,14 @@ hibernate/hibernate-orm:
   branches:
     'main':
       sonar: false
+    '8.0':
+      sonar: false
     '7.4':
+      sonar: false
       release:
         scheduled: true
     '7.2':
+      sonar: false
       release:
         scheduled: true
     '7.1':
@@ -63,6 +67,7 @@ hibernate/hibernate-orm:
     '7.0':
       java-version: '17'
     '6.6':
+      sonar: false
       java-version: '11'
       reproducibility-check: false
       release:
