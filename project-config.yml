@@ -292,7 +292,6 @@ hibernate/hibernate-tools:
     build-system: maven
     java-version: '25'
     release:
-      schedule-snapshots: false
       schedule-releases: false
       scripts-project: tools
       group-id: org.hibernate.tool
@@ -325,7 +324,6 @@ hibernate/hibernate-asciidoctor-extensions:
     build-system: maven
     java-version: '17'
     release:
-      schedule-snapshots: false
       schedule-releases: false
       scripts-project: infra-extensions
       group-id: org.hibernate.infra
@@ -346,7 +344,6 @@ hibernate/hibernate-commons-annotations:
     build-system: gradle
     java-version: '17'
     release:
-      schedule-snapshots: false
       schedule-releases: false
       scripts-project: hcann
       jira: always
@@ -357,7 +354,6 @@ hibernate/hibernate-develocity-maven-extension:
     build-system: maven
     java-version: '17'
     release:
-      schedule-snapshots: false
       schedule-releases: false
       scripts-project: infra-develocity
       group-id: org.hibernate.infra.develocity
@@ -367,7 +363,6 @@ hibernate/hibernate-migration-recipes:
     build-system: gradle
     java-version: '25'
     release:
-      schedule-snapshots: false
       schedule-releases: false
       scripts-project: migration-recipes
       group-id: org.hibernate.migration
@@ -378,7 +373,6 @@ hibernate/quarkus-local-cache:
     build-system: maven
     java-version: '17'
     release:
-      schedule-snapshots: false
       schedule-releases: false
       scripts-project: localcache
       group-id: org.hibernate.local-cache
@@ -389,7 +383,6 @@ hibernate/version-injection-plugin:
     build-system: gradle
     java-version: '21'
     release:
-      schedule-snapshots: false
       schedule-releases: false
       scripts-project: infra-gradle-plugin
       group-id: org.hibernate.build.gradle
