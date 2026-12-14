@@ -84,7 +84,6 @@ runs:
               "release-version-policy": (.release["version-policy"] // "final-stable"),
               "jira-version-project": (.release["jira-version-project"] // ""),
               "schedule-releases": ($project.settings.release["schedule-releases"] == true),
-              "schedule-snapshots": ($project.settings.release["schedule-snapshots"] == true),
               "scheduled-release-branches": [$branch_config[] | select(.value.release.scheduled == true) | .key],
               "snapshot-default": ([$project.default.release.snapshots, $project.settings.release.snapshots]
                 | map(select(. != null)) | .[0] | bool(false)),

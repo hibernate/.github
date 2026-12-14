@@ -168,11 +168,9 @@ The issue-processing steps run even for keys without a version-release branch.
 
 The dispatcher runs on its regular schedule. Maintainers can also select a batch manually
 with **Schedule releases and snapshots** on `hibernate/.github` main. Both entry points
-honor the same per-project switches. All projects currently have both switches disabled.
-To resume one operation for one project, enable
-`settings.release.schedule-releases` or `settings.release.schedule-snapshots` in
-[project-config.yml](project-config.yml). Branch rules apply only after that switch is on.
-Manual publishing is independent of these switches.
+use the same eligibility rules. Nightly snapshot discovery uses `release.snapshots`
+at the project or branch level. Scheduled releases require `settings.release.schedule-releases`,
+which is disabled for all projects in [project-config.yml](project-config.yml).
 
 Both release and snapshot schedules in `hibernate/.github` dispatch the project
 workflow by filename. Keep `.github/workflows/publish.yml` on the project's

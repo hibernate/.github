@@ -87,7 +87,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CONFIG: ${{ steps.config.outputs.projects }}
         run: |
-          projects=$(jq -c '.[] | select(.["schedule-snapshots"] == true) | select(.["snapshot-default"] or any(.["snapshot-branch-overrides"][]; .))' <<< "$CONFIG")
+          # A branch can opt in even when snapshots are disabled at the project level.
+          projects=$(jq -c '.[] | select(.["snapshot-default"] or any(.["snapshot-branch-overrides"][]; .))' <<< "$CONFIG")
           while IFS= read -r settings; do
             [[ -n "$settings" ]] || continue
             project=$(jq -r '.repository | ltrimstr("hibernate/")' <<< "$settings")
