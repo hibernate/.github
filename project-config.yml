@@ -36,7 +36,6 @@ hibernate/hibernate-orm:
     sonar-java-libraries: 'target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/target/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     release:
-      schedule-snapshots: true
       schedule-releases: false
       scripts-project: orm
       tag-strip-final: true
@@ -90,7 +89,6 @@ hibernate/hibernate-validator:
     sonar-java-libraries: 'build/reports/target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'build/reports/target/site/jacoco-aggregate/jacoco.xml'
     release:
-      schedule-snapshots: true
       schedule-releases: false
       scripts-project: validator
       group-id: org.hibernate.validator
@@ -138,7 +136,6 @@ hibernate/hibernate-search:
     sonar-java-libraries: 'build/reports/target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'build/reports/target/site/jacoco-aggregate/jacoco.xml'
     release:
-      schedule-snapshots: true
       schedule-releases: false
       scripts-project: search
       group-id: org.hibernate.search
@@ -173,7 +170,6 @@ hibernate/hibernate-reactive:
     sonar-coverage-report: 'reporting/build/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     sonar-project-key: 'hibernate_hibernate-reactive'
     release:
-      schedule-snapshots: true
       schedule-releases: false
       scripts-project: reactive
       tag-strip-final: true
@@ -232,7 +228,6 @@ hibernate/hibernate-models:
     sonar-java-libraries: 'build/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/build/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     release:
-      schedule-snapshots: true
       schedule-releases: false
       scripts-project: models
       group-id: org.hibernate.models
@@ -252,7 +247,6 @@ hibernate/hibernate-nosql:
     sonar-java-libraries: 'target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/target/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     release:
-      schedule-snapshots: true
       schedule-releases: false
       scripts-project: nosql
       tag-strip-final: true
@@ -280,7 +274,6 @@ hibernate/hibernate-accessor:
     build-system: gradle
     java-version: '25'
     release:
-      schedule-snapshots: true
       schedule-releases: false
       scripts-project: accessor
       group-id: org.hibernate.accessor
@@ -297,7 +290,6 @@ hibernate/hibernate-tools:
       group-id: org.hibernate.tool
       group-id-by-major:
         '5': org.hibernate
-      snapshots: true
       jira: always
       gradle-plugin-portal: true
   branches:
@@ -333,7 +325,6 @@ hibernate/hibernate-asciidoctor-theme:
     build-system: maven
     java-version: '17'
     release:
-      schedule-snapshots: true
       schedule-releases: false
       scripts-project: infra-theme
       group-id: org.hibernate.infra

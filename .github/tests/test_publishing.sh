@@ -113,8 +113,8 @@ output targets | jq -e '. == [{"project":"hibernate-tools","branch":"6.6"}]' >/d
 
 script=$(step publish-schedule-dispatch discover snapshots)
 CONFIG='[
-  {"repository":"hibernate/hibernate-orm","schedule-snapshots":true,"snapshot-default":true,"snapshot-branch-overrides":{"wip/9.0":true,"7.4":false}},
-  {"repository":"hibernate/disabled","schedule-snapshots":false,"snapshot-default":true,"snapshot-branch-overrides":{}}
+  {"repository":"hibernate/hibernate-orm","snapshot-default":true,"snapshot-branch-overrides":{"wip/9.0":true,"7.4":false}},
+  {"repository":"hibernate/disabled","snapshot-default":false,"snapshot-branch-overrides":{}}
 ]'
 gh() {
   [[ "$*" == *"repo=hibernate-orm"* ]] || return 1
