@@ -2,7 +2,7 @@
 # Copyright Red Hat Inc. and Hibernate Authors
 
 name: 'Resolve CI Config'
-description: 'Read ci-reporting config and resolve feature flags and settings for a given repository and branch'
+description: 'Read CI reporting config from hibernate/.github main and resolve feature flags and settings for a given repository and branch'
 
 inputs:
   repository:
@@ -69,7 +69,6 @@ runs:
         REPO: ${{ inputs.repository }}
         BRANCH: ${{ inputs.branch }}
         MERGE_CONFIG: ${{ github.action_path }}/../merge-project-config.yq
-        CONFIG_FILE: ${{ github.action_path }}/../../project-config.yml
       run: |
         emit_defaults() {
           {
@@ -86,6 +85,13 @@ runs:
           emit_defaults
           exit 0
         fi
+
+        # Keep configuration current without repinning the action logic.
+        CONFIG_FILE=$(mktemp)
+        trap 'rm -f "$CONFIG_FILE"' EXIT
+        curl --fail --silent --show-error --location --retry 3 \
+          https://raw.githubusercontent.com/hibernate/.github/main/project-config.yml \
+          --output "$CONFIG_FILE"
 
         if [ "$(yq e '.[strenv(REPO)]' "$CONFIG_FILE")" = "null" ]; then
           echo "::notice::Repository '$REPO' not found in config, all features disabled"
