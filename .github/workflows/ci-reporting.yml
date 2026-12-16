@@ -66,7 +66,8 @@ jobs:
 
       - name: Resolve feature flags and settings
         id: config
-        uses: hibernate/.github/actions/resolve-ci-config@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        # Pin resolver code while taking project settings from hibernate/.github main.
+        uses: hibernate/.github/actions/resolve-ci-config@720459eea6179c89a89e0b28b1c24827db8d6780
         with:
           repository: ${{ github.event.workflow_run.repository.full_name }}
           branch: ${{ steps.pr-info.outputs.target-branch }}
