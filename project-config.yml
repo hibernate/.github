@@ -265,6 +265,9 @@ hibernate/in.relation.to:
     docs-preview-links: false
 
 hibernate/hibernate-accessor:
+  default:
+    build-scans: true
+    reproducibility-check: true
   settings:
     build-system: gradle
     java-version: '25'
