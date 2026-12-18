@@ -157,7 +157,7 @@ BRANCH=wip/legacy VERSION=6.6.0-SNAPSHOT REPO=hibernate/hibernate-orm run_step
 output projects | jq -e '.[0]["group-id"] == "org.hibernate.orm"' >/dev/null
 REPO=hibernate/unknown reject 'unknown project'
 
-# Exercise the real status filter, shortening the five-minute timeout for the queued case.
+# Exercise the real status filter, shortening the 15-minute timeout for the queued case.
 (
   script=$(step publish-project request-publishing 'Confirm publishing handoff')
   gh() { jq -r "$4" <<< "$STATUSES"; }

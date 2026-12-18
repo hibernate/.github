@@ -349,9 +349,9 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
         run: |
-          # A slow API call counts towards the five-minute wait. The deployment link is already in the summary.
+          # Allow for handler queue delays. Slow API calls count towards the 15-minute wait.
           result=0
-          timeout 5m bash -e <<'POLL' || result=$?
+          timeout 15m bash -e <<'POLL' || result=$?
           statuses="repos/hibernate/.github/deployments/$DEPLOYMENT_ID/statuses"
           while true; do
             if status=$(gh api "$statuses" --jq '
@@ -374,6 +374,6 @@ jobs:
           POLL
           if [[ $result == 124 ]]; then
             # A delayed handler may still start. Leave the deployment queued.
-            echo 'Publishing handoff unconfirmed after five minutes. Check the linked deployment before retrying.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Publishing handoff unconfirmed after 15 minutes. Check the linked deployment before retrying.' >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$result"
