@@ -3,10 +3,11 @@
 name: Schedule releases and snapshots
 on:
   schedule:
-    - cron: '0 0 * * 0'
+    # Start publishing batches together, 30 minutes before the first project nightlies at 03:25 UTC.
+    - cron: '55 2 * * 0'
     # Tools follows the ORM dependency bump on Tuesdays.
-    - cron: '0 0 * * 2'
-    - cron: '13 2 * * *'
+    - cron: '55 2 * * 2'
+    - cron: '55 2 * * *'
   workflow_dispatch:
     inputs:
       batch:
@@ -43,9 +44,9 @@ jobs:
           TRIGGER: ${{ inputs.batch || github.event.schedule }}
         run: |
           case "$TRIGGER" in
-            '0 0 * * 0'|releases) batch=releases; operation=Release ;;
-            '0 0 * * 2'|tools-releases) batch=tools-releases; operation=Release ;;
-            '13 2 * * *'|snapshots) batch=snapshots; operation=Snapshot ;;
+            '55 2 * * 0'|releases) batch=releases; operation=Release ;;
+            '55 2 * * 2'|tools-releases) batch=tools-releases; operation=Release ;;
+            '55 2 * * *'|snapshots) batch=snapshots; operation=Snapshot ;;
             *) echo "::error::Unknown publishing batch $TRIGGER"; exit 1 ;;
           esac
           if [[ "$DRY_RUN" == true ]]; then

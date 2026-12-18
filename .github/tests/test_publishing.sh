@@ -96,7 +96,7 @@ for batch in releases tools-releases; do
 done
 DRY_RUN=false TRIGGER=releases run_step
 [[ $(output operation) == Release ]]
-DRY_RUN= TRIGGER='13 2 * * *' run_step
+DRY_RUN= TRIGGER='55 2 * * *' run_step
 [[ $(output operation) == Snapshot ]]
 DRY_RUN=true TRIGGER=snapshots reject 'snapshot dry run'
 
