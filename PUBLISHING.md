@@ -9,7 +9,7 @@ and select the target in GitHub’s **Branch** dropdown. Choose **Release** or *
 The handler currently accepts dry runs only for releases. You need Maintain or Admin on the project. Leave **Version** blank to infer a stable patch release when the project builds
 `x.y.1-SNAPSHOT` or higher on `main` or the matching `x.y` branch. Enter the release version explicitly in other cases.
 
-The project run waits up to five minutes for the publishing handler to acknowledge the request.
+The project run waits up to 15 minutes for the publishing handler to acknowledge the request.
 Its summary links to the handler, where you can follow publishing to completion. If the handler reports
 a failure during that wait, the project run also fails. If the wait expires, the project run fails
 with “Publishing handoff unconfirmed”. The handler can still start later, so check the linked deployment before retrying.
@@ -182,13 +182,13 @@ appear in the scheduler run.
 
 When starting either release batch manually, select **Dry run** to dispatch the same opted-in branches in dry-run mode.
 
-The Sunday release batch excludes Hibernate Tools. Tools runs on Tuesdays after the ORM dependency bump. Set `release.scheduled: true` under the branch
+Releases are scheduled for Sunday at 02:55 UTC. Hibernate Tools runs separately on Tuesday at 02:55 UTC after the ORM dependency bump. Set `release.scheduled: true` under the branch
 in the [shared project configuration](project-config.yml)
 to opt in. Scheduled releases use the same patch-version inference as manual releases.
 
 ### Nightly snapshots
 
-Manual and scheduled snapshot uploads share one queue in `hibernate/.github`.
+Snapshots are scheduled daily at 02:55 UTC. Manual and scheduled snapshot uploads share one queue in `hibernate/.github`.
 Before deploying, the publisher reads the remote artifact metadata, merges the
 version list and refreshes its checksums. A missing remote file (HTTP 404) is a
 first publication; other read errors stop the upload. Timestamped metadata

@@ -96,7 +96,7 @@ for batch in releases tools-releases; do
 done
 DRY_RUN=false TRIGGER=releases run_step
 [[ $(output operation) == Release ]]
-DRY_RUN= TRIGGER='13 2 * * *' run_step
+DRY_RUN= TRIGGER='55 2 * * *' run_step
 [[ $(output operation) == Snapshot ]]
 DRY_RUN=true TRIGGER=snapshots reject 'snapshot dry run'
 
@@ -157,7 +157,7 @@ BRANCH=wip/legacy VERSION=6.6.0-SNAPSHOT REPO=hibernate/hibernate-orm run_step
 output projects | jq -e '.[0]["group-id"] == "org.hibernate.orm"' >/dev/null
 REPO=hibernate/unknown reject 'unknown project'
 
-# Exercise the real status filter, shortening the five-minute timeout for the queued case.
+# Exercise the real status filter, shortening the 15-minute timeout for the queued case.
 (
   script=$(step publish-project request-publishing 'Confirm publishing handoff')
   gh() { jq -r "$4" <<< "$STATUSES"; }
