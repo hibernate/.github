@@ -78,11 +78,11 @@ jobs:
       # Commons Annotations runs Gradle on 17 and compiles with a Java 11 toolchain.
       - name: Install the Commons Annotations compiler
         if: fromJSON(steps.config.outputs.projects)[0].release-scripts-project == 'hcann'
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '11'
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ fromJSON(steps.config.outputs.projects)[0].java-version }}
@@ -207,7 +207,7 @@ jobs:
           ref: main
           path: scripts
           persist-credentials: false
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ fromJSON(steps.config.outputs.projects)[0].java-version }}
@@ -300,7 +300,7 @@ jobs:
             '{operation:$operation, dry_run:$dry_run, version:$version, highlights:$highlights, prepared:$prepared}' > request.json
       - name: Create central deployment token
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.HIBERNATE_PUBLISHING_REQUESTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.HIBERNATE_PUBLISHING_REQUESTER_APP_PRIVATE_KEY }}
